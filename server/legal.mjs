@@ -3,25 +3,25 @@ import { createHash } from "node:crypto";
 import { AppError, token } from "./store.mjs";
 
 const definitions = [
-  ["privacy", "privacy-policy", "Политика обработки данных", ""],
+  ["privacy", "privacy-policy", "�������� ��������� ������", ""],
   [
     "terms",
     "terms",
-    "Условия покупки и возврата",
-    "Принимаю условия покупки и возврата билетов.",
+    "������� ������� � ��������",
+    "�������� ������� ������� � �������� �������.",
   ],
   [
     "consent",
     "consent",
-    "Согласие на обработку данных",
-    "Даю согласие на обработку персональных данных на условиях отдельного согласия.",
+    "�������� �� ��������� ������",
+    "��� �������� �� ��������� ������������ ������ �� �������� ���������� ��������.",
   ],
-  ["cookies", "cookies", "Использование cookies", ""],
+  ["cookies", "cookies", "������������� cookies", ""],
   [
     "marketing",
     "marketing-consent",
-    "Согласие на рекламные СМС",
-    "Хочу получать по СМС новости о мероприятиях и специальные предложения «Гастро Двора» от ООО «БРИЗ» и предложения о вечеринках от ООО «МРИЯ.ПРО». Даю согласие на передачу номера телефона ООО «МРИЯ.ПРО» для этих рассылок.",
+    "�������� �� ��������� ���",
+    "���� �������� �� ��� ������� � ������������ � ����������� ����������� ������� ����� �� ��� ����ǻ � ����������� � ���������� �� ��� �����.��λ. ��� �������� �� �������� ������ �������� ��� �����.��λ ��� ���� ��������.",
   ],
 ];
 
@@ -49,7 +49,7 @@ export const currentLegalDocuments = definitions.map(
 
 export async function legalService(
   store,
-  { demo, documents = currentLegalDocuments },
+  { demo, documents = currentLegalDocuments, publish = true },
 ) {
   const preview = demo && process.env.NODE_ENV !== "production";
   const catalog = documents.map((doc) => ({
@@ -85,13 +85,13 @@ export async function legalService(
       throw new Error("Invalid legal document");
     if (
       doc.status === "published" &&
-      /ЧЕРНОВИК|\[(?:УТОЧНИТЬ|УТВЕРДИТЬ|ДОПОЛНИТЬ|ОПРЕДЕЛИТЬ|ДО ПУБЛИКАЦИИ|ЮРИДИЧЕСКОЕ)/i.test(
+      /��������|\[(?:��������|���������|���������|����������|�� ����������|�����������)/i.test(
         doc.content,
       )
     )
       throw new Error("Cannot publish incomplete legal documents");
   }
-  await store.transaction(async () => {
+  const checkCatalog = async () => {
     for (const doc of catalog) {
       const existing = await store.get(
         "SELECT hash FROM legal_documents WHERE slug=? AND version=?",
@@ -102,18 +102,25 @@ export async function legalService(
         throw new Error(
           `Legal document ${doc.slug} changed without a new version`,
         );
-      await store.run(
-        "INSERT OR IGNORE INTO legal_documents(hash,slug,version,status,title,acceptance_label,content) VALUES (?,?,?,?,?,?,?)",
-        doc.hash,
-        doc.slug,
-        doc.version,
-        doc.status,
-        doc.title,
-        doc.acceptance_label,
-        doc.content,
-      );
+      if (publish)
+        await store.run(
+          "INSERT OR IGNORE INTO legal_documents(hash,slug,version,status,title,acceptance_label,content) VALUES (?,?,?,?,?,?,?)",
+          doc.hash,
+          doc.slug,
+          doc.version,
+          doc.status,
+          doc.title,
+          doc.acceptance_label,
+          doc.content,
+        );
+      else if (!existing)
+        throw new Error(
+          `Legal document ${doc.slug} is missing from the database`,
+        );
     }
-  });
+  };
+  if (publish) await store.transaction(checkCatalog);
+  else await checkCatalog();
   const checkoutReady =
     preview ||
     catalog
@@ -139,7 +146,7 @@ export async function legalService(
         !definitions.some(([id]) => id === slug) ||
         (hash && !/^[a-f0-9]{64}$/.test(hash))
       )
-        throw new AppError(404, "Документ не найден");
+        throw new AppError(404, "�������� �� ������");
       const doc = hash
         ? await store.get(
             "SELECT * FROM legal_documents WHERE slug=? AND hash=?",
@@ -148,14 +155,14 @@ export async function legalService(
           )
         : visible.find((doc) => doc.slug === slug);
       if (!doc || (!preview && doc.status !== "published"))
-        throw new AppError(404, "Документ не найден");
+        throw new AppError(404, "�������� �� ������");
       return doc;
     },
     validate: (acceptances) => {
       if (!checkoutReady)
         throw new AppError(
           409,
-          "Документы для покупки ещё готовятся. Оформление временно недоступно.",
+          "��������� ��� ������� ��� ���������. ���������� �������� ����������.",
         );
       for (const slug of ["terms", "consent"]) {
         const doc = catalog.find((doc) => doc.slug === slug);
@@ -163,13 +170,13 @@ export async function legalService(
           throw new AppError(
             400,
             slug === "terms"
-              ? "Примите условия покупки"
-              : "Необходимо отдельное согласие на обработку данных",
+              ? "������� ������� �������"
+              : "���������� ��������� �������� �� ��������� ������",
           );
         if (acceptances[slug].hash !== doc.hash)
           throw new AppError(
             409,
-            "Документы обновились. Откройте форму заново и ознакомьтесь с новой редакцией.",
+            "��������� ����������. �������� ����� ������ � ������������ � ����� ���������.",
           );
       }
     },
@@ -177,7 +184,7 @@ export async function legalService(
       if (acceptance?.accepted === true && eventId !== "red-moon")
         throw new AppError(
           400,
-          "Эта рекламная подписка доступна только для вечеринки «Гастро Двора» 31 октября 2026 года",
+          "��� ��������� �������� �������� ������ ��� ��������� ������� ����� 31 ������� 2026 ����",
         );
       if (
         acceptance?.accepted === true &&
@@ -185,7 +192,7 @@ export async function legalService(
       )
         throw new AppError(
           409,
-          "Условия рекламной подписки обновились. Откройте форму заново или снимите необязательную галочку.",
+          "������� ��������� �������� ����������. �������� ����� ������ ��� ������� �������������� �������.",
         );
     },
     // Called inside the order transaction. All records commit with the order,

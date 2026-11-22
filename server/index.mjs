@@ -7,6 +7,7 @@ import { mkdir, writeFile, readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import QRCode from "qrcode";
+import { openDatabase } from "./database.mjs";
 import { openStore, seed, token, AppError } from "./store.mjs";
 import { ensureEventSlug, ensureEventSlugs } from "./event-slugs.mjs";
 import {
@@ -56,7 +57,7 @@ const checkinCode = z
       ? code.split("/ticket/").pop().split(/[?#]/)[0]
       : code;
   })
-  .refine((code) => /^[a-f0-9]{48}$/.test(code), "Неверный QR билета");
+  .refine((code) => /^[a-f0-9]{48}$/.test(code), "�������� QR ������");
 const checkinInput = z.object({
   event_id: z.string().min(1).max(100),
   code: checkinCode,
@@ -80,7 +81,7 @@ const customerSchema = z.object({
   phone: z
     .string()
     .transform((s) => s.replace(/[^\d+]/g, ""))
-    .refine((s) => /^\+?[1-9]\d{9,14}$/.test(s), "Проверьте номер телефона"),
+    .refine((s) => /^\+?[1-9]\d{9,14}$/.test(s), "��������� ����� ��������"),
   email: z.email().max(160),
   quantity: z.number().int().min(1).max(10),
   event_id: z.string().min(1).max(80),
@@ -128,12 +129,15 @@ export async function createApp({
   demo = process.env.DEMO_MODE === "true",
   origin = process.env.APP_ORIGIN || "http://localhost:5173",
   testing = false,
+  runtimeRole = process.env.EVENTS_RUNTIME_ROLE ?? "primary",
   legalDocuments,
   teamGroupAccess = createGroupAccess(
     process.env.TELEGRAM_MINIAPP_GROUP_ID || "",
   ),
   mediaDir = resolve(dirname(dbPath), "media"),
 } = {}) {
+  if (!["primary", "web", "standby"].includes(runtimeRole))
+    throw new Error("EVENTS_RUNTIME_ROLE must be primary, web, or standby");
   const production = process.env.NODE_ENV === "production";
   if (
     production &&
@@ -150,38 +154,70 @@ export async function createApp({
     );
   if (process.env.REQUIRE_POSTGRES === "true" && !databaseUrl)
     throw new Error("DATABASE_URL is required on ephemeral hosting");
-  const store = await openStore(dbPath, databaseUrl, demo ? "demo" : "live");
+  if (runtimeRole === "standby") {
+    const db = await openDatabase(dbPath, databaseUrl);
+    const app = express();
+    app.disable("x-powered-by");
+    app.use((_req, res, next) => {
+      res.set("Cache-Control", "no-store");
+      next();
+    });
+    app.get("/api/health", async (_req, res) => {
+      try {
+        await db.get("SELECT 1");
+        res.json({ status: "ok", runtime_role: "standby" });
+      } catch {
+        res
+          .status(503)
+          .json({ status: "unavailable", runtime_role: "standby" });
+      }
+    });
+    app.get("/", (_req, res) =>
+      res.type("text/plain").send("��������� ��������� Events Chaika"),
+    );
+    app.use((_req, res) => res.status(503).json({ status: "standby" }));
+    return { app, close: () => db.close() };
+  }
+  const primary = runtimeRole === "primary";
+  const store = await openStore(dbPath, databaseUrl, demo ? "demo" : "live", {
+    initialize: primary,
+  });
   const staffAccounts = staffService(store, { demo });
   const payments = paymentSettings(store);
   const marketing = marketingService(store);
   const promotion = promotionService(store, origin);
   let legal;
   try {
-    legal = await legalService(store, { demo, documents: legalDocuments });
+    legal = await legalService(store, {
+      demo,
+      documents: legalDocuments,
+      publish: primary,
+    });
   } catch (error) {
     await store.db.close();
     throw error;
   }
-  await store.transaction(async () => {
-    await seed(store);
-    await ensureEventSlugs(store);
-  });
+  if (primary)
+    await store.transaction(async () => {
+      await seed(store);
+      await ensureEventSlugs(store);
+    });
   // A rolling deploy may overlap a healthy instance. Recover only expired leases.
   const recover = async () => {
     await store.run(
-      "UPDATE orders SET status='unknown',diagnostic='Создание прервано. Проверьте QRM' WHERE status='creating' AND created_at<?",
+      "UPDATE orders SET status='unknown',diagnostic='�������� ��������. ��������� QRM' WHERE status='creating' AND created_at<?",
       new Date(Date.now() - 120000).toISOString(),
     );
     await store.run(
-      "UPDATE outbox SET status='retry',error='Обновление сообщения прервано; повторяем редактирование' WHERE status='sending' AND channel='telegram' AND provider_id IS NOT NULL AND attempts<9 AND next_at<?",
+      "UPDATE outbox SET status='retry',error='���������� ��������� ��������; ��������� ��������������' WHERE status='sending' AND channel='telegram' AND provider_id IS NOT NULL AND attempts<9 AND next_at<?",
       Date.now(),
     );
     await store.run(
-      "UPDATE outbox SET status='unknown',error='Отправка прервана. Проверьте сервис' WHERE status='sending' AND next_at<?",
+      "UPDATE outbox SET status='unknown',error='�������� ��������. ��������� ������' WHERE status='sending' AND next_at<?",
       Date.now(),
     );
   };
-  await recover();
+  if (primary) await recover();
   const app = express();
   app.disable("x-powered-by");
   const proxyHops = Number(process.env.TRUST_PROXY_HOPS || 0);
@@ -241,32 +277,32 @@ export async function createApp({
       limit: 160,
       standardHeaders: true,
       legacyHeaders: false,
-      message: { error: "Слишком много запросов. Подождите минуту." },
+      message: { error: "������� ����� ��������. ��������� ������." },
     }),
   );
   const authLimit = rateLimit({
     windowMs: 15 * 60000,
     limit: 15,
     skipSuccessfulRequests: true,
-    message: { error: "Слишком много попыток входа. Подождите 15 минут." },
+    message: { error: "������� ����� ������� �����. ��������� 15 �����." },
   });
   const teamAuthLimit = rateLimit({
     windowMs: 15 * 60000,
     limit: 15,
     skipSuccessfulRequests: true,
-    message: { error: "Слишком много попыток входа. Подождите 15 минут." },
+    message: { error: "������� ����� ������� �����. ��������� 15 �����." },
   });
   const staffWriteLimit = rateLimit({
     windowMs: 60000,
     limit: 10,
     message: {
-      error: "Слишком много изменений сотрудников. Подождите минуту.",
+      error: "������� ����� ��������� �����������. ��������� ������.",
     },
   });
   const orderLimit = rateLimit({
     windowMs: 60000,
     limit: 8,
-    message: { error: "Подождите минуту перед новым заказом." },
+    message: { error: "��������� ������ ����� ����� �������." },
   });
   const cookies = (req) =>
     Object.fromEntries(
@@ -295,18 +331,18 @@ export async function createApp({
           : []),
       ];
       if (!allowed.includes(req.headers.origin))
-        return next(new AppError(403, "Недопустимый источник запроса"));
+        return next(new AppError(403, "������������ �������� �������"));
     }
     const session = cookies(req).staff;
     req.staff = session ? await staffAccounts.session(hash(session)) : null;
     next();
   });
   const staff = (req, _res, next) =>
-    req.staff ? next() : next(new AppError(401, "Войдите в систему"));
+    req.staff ? next() : next(new AppError(401, "������� � �������"));
   const admin = (req, _res, next) =>
     req.staff?.role === "admin"
       ? next()
-      : next(new AppError(403, "Нужен доступ администратора"));
+      : next(new AppError(403, "����� ������ ��������������"));
   const mode = (account = "default") => (demo ? "demo" : paymentMode(account));
   app.get("/api/health", async (_req, res) => {
     await store.get("SELECT 1 AS ready");
@@ -330,7 +366,7 @@ export async function createApp({
       req.query.event &&
       (!event || (!event.published && req.staff?.role !== "admin"))
     )
-      throw new AppError(404, "Мероприятие не найдено");
+      throw new AppError(404, "����������� �� �������");
     const account = await payments.resolve(event?.payment_account || "default");
     if (!/^[a-f0-9]{48}$/.test(cookies(req).buyer || ""))
       setCookie(res, "buyer", token(), 30 * 86400000);
@@ -379,9 +415,9 @@ export async function createApp({
             !e.sales_open ||
             new Date(`${e.date}T${e.time}:00+03:00`) <= new Date()))
       )
-        throw new AppError(409, "Продажа билетов закрыта");
+        throw new AppError(409, "������� ������� �������");
       if (e.available < quantity)
-        throw new AppError(409, "Недостаточно свободных билетов");
+        throw new AppError(409, "������������ ��������� �������");
       const optionId = z
         .string()
         .max(40)
@@ -401,7 +437,7 @@ export async function createApp({
   });
   app.get("/api/legal/:slug", async (req, res) => {
     if (req.query.hash !== undefined && typeof req.query.hash !== "string")
-      throw new AppError(400, "Неверная версия документа");
+      throw new AppError(400, "�������� ������ ���������");
     res.json(await legal.document(req.params.slug, req.query.hash));
   });
   app.get("/api/auth", async (_req, res) =>
@@ -497,7 +533,7 @@ export async function createApp({
       : "";
     const buyer = cookies(req).buyer;
     if (!buyer || !/^[a-f0-9]{48}$/.test(buyer))
-      throw new AppError(400, "Обновите страницу перед покупкой");
+      throw new AppError(400, "�������� �������� ����� ��������");
     const key = z.uuid().parse(req.headers["idempotency-key"]);
     const expectedTotal = z
       .number()
@@ -548,7 +584,7 @@ export async function createApp({
         if (existing.request_hash !== requestHash)
           throw new AppError(
             409,
-            "Этот запрос уже использован для другого заказа",
+            "���� ������ ��� ����������� ��� ������� ������",
           );
         return existing;
       }
@@ -561,14 +597,14 @@ export async function createApp({
         !e.sales_open ||
         new Date(`${e.date}T${e.time}:00+03:00`) <= new Date()
       )
-        throw new AppError(409, "Продажа билетов закрыта");
+        throw new AppError(409, "������� ������� �������");
       if (e.available < input.quantity)
-        throw new AppError(409, "Недостаточно свободных билетов");
+        throw new AppError(409, "������������ ��������� �������");
       const paymentAccount = await payments.resolve(e.payment_account);
       if (!availability(paymentAccount))
         throw new AppError(
           503,
-          "Оплата пока не подключена. Пожалуйста, вернитесь позже.",
+          "������ ���� �� ����������. ����������, ��������� �����.",
         );
       const price = await store.quote(
         e.id,
@@ -586,7 +622,7 @@ export async function createApp({
       )
         throw new AppError(
           409,
-          "Стоимость изменилась. Проверьте обновлённую сумму и подтвердите оплату ещё раз.",
+          "��������� ����������. ��������� ���������� ����� � ����������� ������ ��� ���.",
           "PRICE_CHANGED",
         );
       const id = randomUUID();
@@ -654,7 +690,7 @@ export async function createApp({
         await store.run(
           "UPDATE orders SET status=?,diagnostic=? WHERE id=? AND status='creating'",
           e.outcome === "failed" ? "failed" : "unknown",
-          e.outcome ? e.message : "Ответ QRM не прошёл проверку",
+          e.outcome ? e.message : "����� QRM �� ������ ��������",
           o.id,
         );
       }
@@ -672,18 +708,18 @@ export async function createApp({
       "SELECT * FROM orders WHERE access_token=?",
       req.params.token,
     );
-    if (!o) throw new AppError(404, "Заказ не найден");
+    if (!o) throw new AppError(404, "����� �� ������");
     res.json(await publicOrder(o));
   });
   app.post("/api/orders/:token/demo-pay", async (req, res) => {
-    if (!demo) throw new AppError(404, "Не найдено");
+    if (!demo) throw new AppError(404, "�� �������");
     const o = await store.get(
       "SELECT * FROM orders WHERE access_token=? AND mode='demo'",
       req.params.token,
     );
-    if (!o) throw new AppError(404, "Заказ не найден");
+    if (!o) throw new AppError(404, "����� �� ������");
     if (!["pending", "paid"].includes(o.status))
-      throw new AppError(409, "Заказ закрыт");
+      throw new AppError(409, "����� ������");
     await store.markPaid(o.id);
     res.json({ ok: true });
   });
@@ -692,16 +728,16 @@ export async function createApp({
       `SELECT t.code,t.ordinal,t.used_at,t.order_id,o.first_name,o.last_name,o.status,o.mode,o.method,o.event_id,o.voided_at,o.is_test,o.ticket_label FROM tickets t JOIN orders o ON o.id=t.order_id WHERE code=?`,
       req.params.code,
     );
-    if (!t) throw new AppError(404, "Билет не найден");
+    if (!t) throw new AppError(404, "����� �� ������");
     if (t.voided_at)
       throw new AppError(
         410,
-        "Билет аннулирован. По вопросам заказа: event@chaika.team",
+        "����� �����������. �� �������� ������: event@chaika.team",
       );
     if (t.is_test)
       throw new AppError(
         409,
-        "Этот билет отмечен как тестовый и не даёт права прохода",
+        "���� ����� ������� ��� �������� � �� ��� ����� �������",
       );
     const { order_id, ...ticket } = t;
     res.json({
@@ -753,8 +789,8 @@ export async function createApp({
         "UPDATE orders SET checked_at=?,check_attempts=check_attempts+1,diagnostic=? WHERE id=?",
         now(),
         e.message === "amount_mismatch"
-          ? "Сумма QRM не совпала с заказом"
-          : "Не удалось подтвердить статус QRM",
+          ? "����� QRM �� ������� � �������"
+          : "�� ������� ����������� ������ QRM",
         id,
       );
     } finally {
@@ -764,7 +800,7 @@ export async function createApp({
   app.post("/api/webhooks/qrm/:id/:secret", async (req, res) => {
     const o = await store.get("SELECT * FROM orders WHERE id=?", req.params.id);
     if (!o || !same(o.webhook_token, req.params.secret))
-      throw new AppError(403, "Недопустимый callback");
+      throw new AppError(403, "������������ callback");
     // Callback body is untrusted. The secret correlates a saved order; only GET verifies payment.
     await reconcile(o.id);
     res.json({ ok: true });
@@ -819,7 +855,7 @@ export async function createApp({
     admin,
     async (req, res) => {
       if (!(await store.get("SELECT id FROM orders WHERE id=?", req.params.id)))
-        throw new AppError(404, "Заказ не найден");
+        throw new AppError(404, "����� �� ������");
       res.json(
         await store.all(
           "SELECT a.kind,a.accepted_at,d.slug,d.version,d.hash,d.title,d.acceptance_label,NULL AS withdrawn_at FROM order_acceptances a JOIN legal_documents d ON d.hash=a.document_hash WHERE a.order_id=? UNION ALL SELECT 'marketing' AS kind,a.accepted_at,d.slug,d.version,d.hash,d.title,d.acceptance_label,a.withdrawn_at FROM sms_consents a JOIN legal_documents d ON d.hash=a.document_hash WHERE a.order_id=? ORDER BY kind",
@@ -838,10 +874,10 @@ export async function createApp({
       const value = z.string().max(5600000).parse(req.body.data);
       const match =
         /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/=]+)$/.exec(value);
-      if (!match) throw new AppError(400, "Поддерживаются PNG, JPEG и WebP");
+      if (!match) throw new AppError(400, "�������������� PNG, JPEG � WebP");
       const buffer = Buffer.from(match[2], "base64");
       if (buffer.length > 4 * 1024 * 1024)
-        throw new AppError(413, "Изображение должно быть меньше 4 МБ");
+        throw new AppError(413, "����������� ������ ���� ������ 4 ��");
       const valid =
         match[1] === "png"
           ? buffer
@@ -852,7 +888,7 @@ export async function createApp({
             : buffer.subarray(0, 4).toString() === "RIFF" &&
               buffer.subarray(8, 12).toString() === "WEBP";
       if (!valid)
-        throw new AppError(400, "Файл не соответствует формату изображения");
+        throw new AppError(400, "���� �� ������������� ������� �����������");
       const filename = token() + "." + (match[1] === "jpeg" ? "jpg" : match[1]);
       if (store.db.kind === "postgres") {
         await store.run(
@@ -917,10 +953,10 @@ export async function createApp({
         )
       : parsed;
     if (partial && !Object.keys(req.body).length)
-      throw new AppError(400, "Укажите изменённые поля");
+      throw new AppError(400, "������� ���������� ����");
     const updated = await store.transaction(async () => {
       const e = await store.event(req.params.id);
-      if (!e) throw new AppError(404, "Мероприятие не найдено");
+      if (!e) throw new AppError(404, "����������� �� �������");
       if (
         e.price_tiers &&
         ((data.capacity !== undefined && data.capacity !== e.capacity) ||
@@ -930,7 +966,7 @@ export async function createApp({
       )
         throw new AppError(
           409,
-          "Меняйте количество и стоимость в разделе «Билеты и цены». Если настройки уже изменены, откройте событие заново.",
+          "������� ���������� � ��������� � ������� ������� � �����. ���� ��������� ��� ��������, �������� ������� ������.",
         );
       if (
         data.capacity !== undefined &&
@@ -938,7 +974,7 @@ export async function createApp({
       )
         throw new AppError(
           409,
-          "Лимит меньше количества проданных и зарезервированных билетов",
+          "����� ������ ���������� ��������� � ����������������� �������",
         );
       if (
         data.price_tiers !== undefined &&
@@ -950,7 +986,7 @@ export async function createApp({
       )
         throw new AppError(
           409,
-          "Ценовые ступени уже используются заказами. Нельзя изменять их границы или цены.",
+          "������� ������� ��� ������������ ��������. ������ �������� �� ������� ��� ����.",
         );
       const values = {
         ...data,
@@ -991,7 +1027,7 @@ export async function createApp({
     const input = customerSchema.parse(req.body);
     const method = z.enum(["invite", "cash"]).parse(req.body.method);
     if (method === "cash" && req.body.cash_received !== true)
-      throw new AppError(400, "Подтвердите получение наличных");
+      throw new AppError(400, "����������� ��������� ��������");
     const idempotency = z.uuid().parse(req.headers["idempotency-key"]);
     const expectedTotal = z
       .number()
@@ -1016,13 +1052,13 @@ export async function createApp({
       );
       if (previous) {
         if (previous.request_hash !== requestHash)
-          throw new AppError(409, "Запрос уже использован");
+          throw new AppError(409, "������ ��� �����������");
         return previous.id;
       }
       const e = await store.event(input.event_id);
-      if (!e) throw new AppError(404, "Мероприятие не найдено");
+      if (!e) throw new AppError(404, "����������� �� �������");
       if (e.available < input.quantity)
-        throw new AppError(409, "Недостаточно мест");
+        throw new AppError(409, "������������ ����");
       let option;
       try {
         option = ticketOption(e, input.ticket_option);
@@ -1044,7 +1080,7 @@ export async function createApp({
       )
         throw new AppError(
           409,
-          "Стоимость изменилась. Проверьте обновлённую сумму.",
+          "��������� ����������. ��������� ���������� �����.",
           "PRICE_CHANGED",
         );
       const id = randomUUID();
@@ -1140,7 +1176,7 @@ export async function createApp({
       windowMs: 60000,
       limit: 6,
       message: {
-        error: "Подождите минуту перед следующей проверкой терминала",
+        error: "��������� ������ ����� ��������� ��������� ���������",
       },
     }),
     async (req, res) => {
@@ -1162,7 +1198,7 @@ export async function createApp({
         "SELECT * FROM outbox WHERE id=?",
         req.params.id,
       );
-      if (!j) throw new AppError(404, "Отправка не найдена");
+      if (!j) throw new AppError(404, "�������� �� �������");
       if (
         req.body?.confirmed_message_id !== undefined ||
         req.body?.confirmed_chat_id !== undefined
@@ -1186,7 +1222,7 @@ export async function createApp({
           if (!held || held.chat_id !== proof.confirmed_chat_id)
             throw new AppError(
               409,
-              "Исходный чат или состояние отправки не совпадает",
+              "�������� ��� ��� ��������� �������� �� ���������",
             );
           const conflict = await store.get(
             `SELECT p.id FROM outbox p JOIN order_telegram_destinations d ON d.order_id=p.order_id WHERE p.channel='telegram' AND d.chat_id=? AND p.provider_id IS NOT NULL AND ((p.order_id<>? AND p.provider_id=?) OR (p.order_id=? AND p.provider_id<>?)) LIMIT 1`,
@@ -1199,7 +1235,7 @@ export async function createApp({
           if (conflict)
             throw new AppError(
               409,
-              "Номер сообщения расходится с историей заказов",
+              "����� ��������� ���������� � �������� �������",
             );
           const sources = await store.all(
             `SELECT id FROM outbox WHERE channel='telegram' AND order_id=? AND status IN ('sent','unknown') AND provider_id IS NULL ${proof.source_delivery_id ? "AND id=?" : ""} ORDER BY rowid LIMIT 2`,
@@ -1207,11 +1243,11 @@ export async function createApp({
             ...(proof.source_delivery_id ? [proof.source_delivery_id] : []),
           );
           if (!sources.length)
-            throw new AppError(409, "Состояние исходной отправки изменилось");
+            throw new AppError(409, "��������� �������� �������� ����������");
           if (sources.length > 1)
             throw new AppError(
               409,
-              "У заказа несколько прежних отправок. Укажите ID проверенной записи",
+              "� ������ ��������� ������� ��������. ������� ID ����������� ������",
             );
           await store.run(
             "UPDATE outbox SET provider_id=?,status='sent',error=NULL WHERE id=?",
@@ -1229,10 +1265,10 @@ export async function createApp({
       if (j.status === "waiting_chat" || j.status === "waiting_message")
         throw new AppError(
           409,
-          j.error || "Сначала проверьте исходную отправку в Telegram",
+          j.error || "������� ��������� �������� �������� � Telegram",
         );
       if (["sent", "sending", "submitted", "delivered"].includes(j.status))
-        throw new AppError(409, "Сообщение уже отправлено или отправляется");
+        throw new AppError(409, "��������� ��� ���������� ��� ������������");
       if (j.channel === "sms" && j.provider_id && j.status === "unknown") {
         // An accepted SMS is only rechecked, never resent because status lookup failed.
         await store.run(
@@ -1245,7 +1281,7 @@ export async function createApp({
       if (j.status === "unknown" && req.body.confirm !== true)
         throw new AppError(
           409,
-          "Сначала проверьте отправку в сервисе и подтвердите повтор",
+          "������� ��������� �������� � ������� � ����������� ������",
         );
       await store.run(
         "UPDATE outbox SET status='pending',next_at=0,provider_id=CASE WHEN channel='telegram' THEN provider_id ELSE NULL END,provider_status=NULL,status_attempts=0 WHERE id=? AND status=?",
@@ -1264,7 +1300,7 @@ export async function createApp({
       })
       .parse(req.body);
     if (!(await store.event(event_id)))
-      throw new AppError(404, "Мероприятие не найдено");
+      throw new AppError(404, "����������� �� �������");
     res.json(await store.searchTickets(event_id, query, demo));
   });
   app.post("/api/wristbands/search", staff, async (req, res) => {
@@ -1275,7 +1311,7 @@ export async function createApp({
       })
       .parse(req.body);
     if (!(await store.event(event_id)))
-      throw new AppError(404, "Мероприятие не найдено");
+      throw new AppError(404, "����������� �� �������");
     const result = await store.transaction(async () => {
       const found = await store.searchTickets(event_id, query, demo);
       for (const order of found.orders)
@@ -1287,7 +1323,7 @@ export async function createApp({
   app.get("/api/wristbands/summary", staff, async (req, res) => {
     const eventId = z.string().min(1).max(100).parse(req.query.event_id);
     if (!(await store.event(eventId)))
-      throw new AppError(404, "Мероприятие не найдено");
+      throw new AppError(404, "����������� �� �������");
     res.json({
       ...(await store.wristbandSummary(eventId, demo)),
       updated_at: now(),
@@ -1323,7 +1359,7 @@ export async function createApp({
   app.get("/api/checkin/summary", staff, async (req, res) => {
     const eventId = z.string().max(100).parse(req.query.event_id);
     if (!(await store.event(eventId)))
-      throw new AppError(404, "Мероприятие не найдено");
+      throw new AppError(404, "����������� �� �������");
     res.json({ ...(await store.attendance(eventId, demo)), updated_at: now() });
   });
   app.post("/api/checkin", staff, async (req, res) => {
@@ -1358,16 +1394,16 @@ export async function createApp({
     );
     res.json(checkinResponse(t));
   });
-  app.use("/api", (_req, _res, next) => next(new AppError(404, "Не найдено")));
+  app.use("/api", (_req, _res, next) => next(new AppError(404, "�� �������")));
   if (store.db.kind === "postgres")
     app.get("/media/:filename", async (req, res) => {
       if (!/^[a-f0-9]{48}\.(png|jpg|webp)$/.test(req.params.filename))
-        throw new AppError(404, "Не найдено");
+        throw new AppError(404, "�� �������");
       const media = await store.get(
         "SELECT mime,content FROM media WHERE filename=?",
         req.params.filename,
       );
-      if (!media) throw new AppError(404, "Не найдено");
+      if (!media) throw new AppError(404, "�� �������");
       res
         .set("Cache-Control", "public, max-age=31536000, immutable")
         .type(media.mime)
@@ -1407,7 +1443,7 @@ export async function createApp({
             "'": "&#39;",
           })[c],
       );
-    const title = escape(`${event.title} · ${event.venue}`);
+    const title = escape(`${event.title} � ${event.venue}`);
     const description = escape(event.subtitle);
     const image = escape(new URL(event.hero_image, origin).href);
     const html = await readFile(resolve("dist/index.html"), "utf8");
@@ -1442,15 +1478,15 @@ export async function createApp({
       ...(err instanceof AppError && err.code ? { code: err.code } : {}),
       error:
         err instanceof z.ZodError
-          ? "Проверьте заполнение полей"
+          ? "��������� ���������� �����"
           : status < 500
             ? err.message
-            : "Не удалось выполнить запрос. Попробуйте позже.",
+            : "�� ������� ��������� ������. ���������� �����.",
     });
   });
   let busy = false;
   const tick = async () => {
-    if (busy) return;
+    if (!primary || busy) return;
     busy = true;
     try {
       await recover();
@@ -1470,14 +1506,15 @@ export async function createApp({
     }
   };
   let activeTick = Promise.resolve();
-  const timer = testing
-    ? null
-    : setInterval(() => {
-        if (!busy)
-          activeTick = tick().catch(() =>
-            console.error("Background processing failed"),
-          );
-      }, 15000);
+  const timer =
+    testing || !primary
+      ? null
+      : setInterval(() => {
+          if (!busy)
+            activeTick = tick().catch(() =>
+              console.error("Background processing failed"),
+            );
+        }, 15000);
   return {
     app,
     store,
