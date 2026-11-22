@@ -357,7 +357,7 @@ export async function openStore(
   };
   const quote = async (id, quantity, promoCode = "", optionId = "") => {
     const e = await get("SELECT * FROM events WHERE id=?", id);
-    if (!e) throw new AppError(404, "����������� �� �������");
+    if (!e) throw new AppError(404, "Мероприятие не найдено");
     const tiers = readTiers(e.price_tiers);
     const lines = tiers
       ? allocate(tiers, tierUsage(tiers, await pricingOrders(id)), quantity)
@@ -370,7 +370,7 @@ export async function openStore(
     if (promoCode && !promo)
       throw new AppError(
         400,
-        "�������� �� ������ ��� �������� ��� ����� �����������",
+        "Промокод не найден или отключён для этого мероприятия",
         "PROMO_INVALID",
       );
     let eligible = quantity;
@@ -382,7 +382,7 @@ export async function openStore(
       )
         throw new AppError(
           400,
-          "�������� �� ��������� � ��� �����",
+          "Промокод не действует в это время",
           "PROMO_INVALID",
         );
       if (promo.max_uses !== null) {
@@ -394,7 +394,7 @@ export async function openStore(
         if (available <= 0)
           throw new AppError(
             400,
-            "����� ��������� �������� ��� �������������� � ������������ �������",
+            "Лимит промокода исчерпан или зарезервирован в неоплаченных заказах",
             "PROMO_INVALID",
           );
         if (promo.limit_scope === "tickets")
@@ -464,7 +464,7 @@ export async function openStore(
   const pricingOverview = async (id) =>
     transaction(async () => {
       const e = await get("SELECT * FROM events WHERE id=?", id);
-      if (!e) throw new AppError(404, "����������� �� �������");
+      if (!e) throw new AppError(404, "Мероприятие не найдено");
       const tiers = readTiers(e.price_tiers) || [
         { up_to: null, price: e.price },
       ];
@@ -502,19 +502,19 @@ export async function openStore(
       if (input.revision !== before.revision)
         throw new AppError(
           409,
-          "��������� ��� ��������. �������� ������ � ������� ������ ������.",
+          "Настройки уже изменены. Обновите данные и внесите правки заново.",
           "PRICING_STALE",
         );
       if (input.tiers.length !== before.tiers.length)
         throw new AppError(
           400,
-          "������������ ���������� � ���� ������������ ��������.",
+          "Редактируйте количество и цену существующих ступеней.",
         );
       const capacity = input.tiers.reduce((n, tier) => n + tier.quantity, 0);
       if (capacity < before.occupied)
         throw new AppError(
           409,
-          `����� ������ ${before.occupied} ����, ������� ���������������. ��������� ���������� �������.`,
+          `Всего занято ${before.occupied} мест, включая пригласительные. Увеличьте количество билетов.`,
           "PRICING_CAPACITY",
         );
       input.tiers.forEach((tier, index) => {
@@ -523,7 +523,7 @@ export async function openStore(
         if (tier.quantity < occupied)
           throw new AppError(
             409,
-            `� ������� ${index + 1} ��� ������� � ��������������� ${occupied} �������. ���������� �� ����� ���� ������.`,
+            `В ступени ${index + 1} уже продано и зарезервировано ${occupied} билетов. Количество не может быть меньше.`,
             "PRICING_CAPACITY",
           );
       });
@@ -638,7 +638,7 @@ export async function openStore(
   const issue = async (id) => {
     const o = await get("SELECT * FROM orders WHERE id=?", id);
     if (!o || o.status !== "paid")
-      throw new AppError(409, "����� ��� �� �������");
+      throw new AppError(409, "Заказ ещё не оплачен");
     if (o.voided_at) return;
     for (let i = 1; i <= o.quantity; i++)
       await run(
@@ -653,7 +653,7 @@ export async function openStore(
   const markPaid = async (id) =>
     await transaction(async () => {
       const o = await get("SELECT * FROM orders WHERE id=?", id);
-      if (!o) throw new AppError(404, "����� �� ������");
+      if (!o) throw new AppError(404, "Заказ не найден");
       if (o.voided_at) {
         // A duplicate/late bank confirmation must never restore voided tickets.
         await run(
@@ -669,7 +669,7 @@ export async function openStore(
         (await event(o.event_id)).available < o.quantity
       ) {
         await run(
-          "UPDATE orders SET status='paid_review',paid_at=?,diagnostic='������ ����� ������������ ����: ��������� �������� �����������' WHERE id=?",
+          "UPDATE orders SET status='paid_review',paid_at=?,diagnostic='Оплата после освобождения мест: требуется проверка вместимости' WHERE id=?",
           new Date().toISOString(),
           id,
         );
@@ -703,7 +703,7 @@ export async function openStore(
                 : (snapshot.discounted_quantity ?? o.quantity);
             if (used + amount > promo.max_uses) {
               await run(
-                "UPDATE orders SET status='paid_review',paid_at=?,diagnostic='������� ������: ����� ��������� ��� �����, ��������� ��������' WHERE id=?",
+                "UPDATE orders SET status='paid_review',paid_at=?,diagnostic='Поздняя оплата: лимит промокода уже занят, требуется проверка' WHERE id=?",
                 new Date().toISOString(),
                 id,
               );
@@ -734,7 +734,7 @@ export async function openStore(
             lines.reduce((sum, line) => sum + line.total, 0) !== o.total
           ) {
             await run(
-              "UPDATE orders SET status='paid_review',paid_at=?,diagnostic='������� ������: ������� ������� ��� ������, ��������� ��������' WHERE id=?",
+              "UPDATE orders SET status='paid_review',paid_at=?,diagnostic='Поздняя оплата: ценовая ступень уже занята, требуется проверка' WHERE id=?",
               new Date().toISOString(),
               id,
             );
@@ -790,21 +790,21 @@ export async function openStore(
     return { ...counts, remaining: counts.issued - counts.checked };
   };
   const searchTickets = async (eventId, query, allowTest = false) => {
-    const normalized = query.trim().toLowerCase().replaceAll("�", "�");
+    const normalized = query.trim().toLowerCase().replaceAll("ё", "е");
     const byPhone = /^[+\d\s()-]+$/.test(normalized);
     const lower = db.kind === "postgres" ? "LOWER" : "unicode_lower";
-    const nameColumn = `REPLACE(${lower}(o.first_name || ' ' || o.last_name),'�','�')`;
+    const nameColumn = `REPLACE(${lower}(o.first_name || ' ' || o.last_name),'ё','е')`;
     let parts;
     if (byPhone) {
       let digits = normalized.replace(/\D/g, "");
       if (digits.length < 4)
-        throw new AppError(400, "������� �� ����� 4 ���� ��������");
+        throw new AppError(400, "Введите не менее 4 цифр телефона");
       if (digits.length === 11 && /^[78]/.test(digits))
         digits = digits.slice(1);
       parts = [digits];
     } else {
       if ((normalized.match(/\p{L}/gu) || []).length < 2)
-        throw new AppError(400, "������� �� ����� 2 ���� ����� ��� �������");
+        throw new AppError(400, "Введите не менее 2 букв имени или фамилии");
       parts = normalized.split(/\s+/);
     }
     const column = byPhone ? "o.phone" : nameColumn;
@@ -850,14 +850,14 @@ export async function openStore(
       `SELECT t.*,o.event_id,o.status,o.mode,o.is_test,o.voided_at,o.first_name,o.last_name,o.phone,o.method,o.ticket_label,e.title FROM tickets t JOIN orders o ON o.id=t.order_id JOIN events e ON e.id=o.event_id WHERE t.code=?`,
       code,
     );
-    if (!t) throw new AppError(404, "����� �� ������");
+    if (!t) throw new AppError(404, "Билет не найден");
     if (t.voided_at)
-      throw new AppError(409, "����� �����������. ������ ��������");
+      throw new AppError(409, "Билет аннулирован. Проход запрещён");
     if (t.is_test || (!allowTest && t.mode !== "live"))
-      throw new AppError(409, "�������� ����� �� ��� ����� �������");
+      throw new AppError(409, "Тестовый билет не даёт права прохода");
     if (t.event_id !== eventId)
-      throw new AppError(409, "����� �� ������ �����������");
-    if (t.status !== "paid") throw new AppError(409, "����� ��������������");
+      throw new AppError(409, "Билет на другое мероприятие");
+    if (t.status !== "paid") throw new AppError(409, "Билет недействителен");
     return t;
   };
   const previewCheckin = async (code, eventId, allowTest = false) =>
@@ -894,14 +894,14 @@ export async function openStore(
       )
         throw new AppError(
           409,
-          "���� ������ ��� ����������� ��� ������ ������ ���������",
+          "Этот запрос уже использован для другой выдачи браслетов",
         );
       if (!previous) {
         const group = await orderWristbands(t.order_id);
         if (group.checked !== expectedChecked)
           throw new AppError(
             409,
-            "���������� �������� ��������� ����������. �������� ������ ������.",
+            "Количество выданных браслетов изменилось. Обновите данные заказа.",
           );
         if (
           !Number.isInteger(quantity) ||
@@ -910,7 +910,7 @@ export async function openStore(
         )
           throw new AppError(
             409,
-            `����� ������ �� ����� ${group.remaining} ���������`,
+            `Можно выдать не более ${group.remaining} браслетов`,
           );
         await run(
           "INSERT INTO wristband_batches(id,order_id,code,quantity,expected_checked,issued_at,actor) VALUES (?,?,?,?,?,?,?)",
@@ -968,7 +968,7 @@ export async function openStore(
         )
           throw new AppError(
             409,
-            "���� ������ ��� ����������� ��� ������� �������",
+            "Этот запрос уже использован для другого прохода",
           );
         return {
           ...t,
@@ -984,7 +984,7 @@ export async function openStore(
       if (group.checked !== expectedChecked)
         throw new AppError(
           409,
-          "���������� �������� ����������. �������� ������ ������ ����� ��������������.",
+          "Количество вошедших изменилось. Обновите данные заказа перед подтверждением.",
         );
       if (
         !Number.isInteger(quantity) ||
@@ -993,7 +993,7 @@ export async function openStore(
       )
         throw new AppError(
           409,
-          `����� ���������� �� ����� ${group.remaining} ������`,
+          `Можно пропустить не более ${group.remaining} гостей`,
         );
       const available = await all(
         "SELECT id,ordinal FROM tickets WHERE order_id=? AND used_at IS NULL ORDER BY CASE WHEN code=? THEN 0 ELSE 1 END,ordinal LIMIT ?",
@@ -1059,13 +1059,13 @@ export async function openStore(
   const manageOrder = async (id, { action, reason, isTest }, actor) =>
     transaction(async () => {
       const order = await get("SELECT * FROM orders WHERE id=?", id);
-      if (!order) throw new AppError(404, "����� �� ������");
+      if (!order) throw new AppError(404, "Заказ не найден");
       if (action === "void") {
         if (order.voided_at) return order;
         if (["creating", "pending", "unknown"].includes(order.status))
           throw new AppError(
             409,
-            "������� ��������� ���������� ������ ��� ������������� �. ����� ��� ��������������",
+            "Сначала дождитесь результата оплаты или перепроверьте её. Заказ ещё обрабатывается",
           );
         await run(
           "UPDATE orders SET voided_at=?,void_reason=? WHERE id=?",
@@ -1092,7 +1092,7 @@ export async function openStore(
       );
       if (action === "void" || isTest)
         await run(
-          `UPDATE outbox SET status=CASE WHEN channel='telegram' THEN 'tg_disabled' ELSE 'disabled' END,error='����� ����������� ��� ������� ��� ��������' WHERE order_id=? AND (${activeDelivery} OR status IN ('waiting_chat','waiting_message'))`,
+          `UPDATE outbox SET status=CASE WHEN channel='telegram' THEN 'tg_disabled' ELSE 'disabled' END,error='Заказ аннулирован или отмечен как тестовый' WHERE order_id=? AND (${activeDelivery} OR status IN ('waiting_chat','waiting_message'))`,
           id,
         );
       return get("SELECT * FROM orders WHERE id=?", id);
@@ -1134,15 +1134,15 @@ export async function seed(store) {
   await store.run(
     "INSERT INTO events(id,title,subtitle,date,time,venue,address,price,capacity,description,dresscode,age,published,sales_open,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
     "red-moon",
-    "���� ������� ����",
-    "��������������� ���-���������",
+    "Ночь красной луны",
+    "Костюмированный бал-вечеринка",
     "2026-10-31",
     "20:00",
-    "����������",
-    "���. ����� �.�. ������, 15, ����",
+    "Гастродвор",
+    "наб. имени В.И. Ленина, 15, Ялта",
     500000,
     200,
-    "���� ����, � ������� ����� ����� ��� ������. �������� ���� ����� ���������� ����� � ������� ������ ������� ��� ������� �����.",
+    "Одна ночь, в которой можно стать кем угодно. Наденьте свой самый загадочный образ и станьте частью истории под красной луной.",
     "Black, red & a little mystery",
     21,
     1,

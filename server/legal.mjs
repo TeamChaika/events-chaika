@@ -3,25 +3,25 @@ import { createHash } from "node:crypto";
 import { AppError, token } from "./store.mjs";
 
 const definitions = [
-  ["privacy", "privacy-policy", "�������� ��������� ������", ""],
+  ["privacy", "privacy-policy", "Политика обработки данных", ""],
   [
     "terms",
     "terms",
-    "������� ������� � ��������",
-    "�������� ������� ������� � �������� �������.",
+    "Условия покупки и возврата",
+    "Принимаю условия покупки и возврата билетов.",
   ],
   [
     "consent",
     "consent",
-    "�������� �� ��������� ������",
-    "��� �������� �� ��������� ������������ ������ �� �������� ���������� ��������.",
+    "Согласие на обработку данных",
+    "Даю согласие на обработку персональных данных на условиях отдельного согласия.",
   ],
-  ["cookies", "cookies", "������������� cookies", ""],
+  ["cookies", "cookies", "Использование cookies", ""],
   [
     "marketing",
     "marketing-consent",
-    "�������� �� ��������� ���",
-    "���� �������� �� ��� ������� � ������������ � ����������� ����������� ������� ����� �� ��� ����ǻ � ����������� � ���������� �� ��� �����.��λ. ��� �������� �� �������� ������ �������� ��� �����.��λ ��� ���� ��������.",
+    "Согласие на рекламные СМС",
+    "Хочу получать по СМС новости о мероприятиях и специальные предложения «Гастро Двора» от ООО «БРИЗ» и предложения о вечеринках от ООО «МРИЯ.ПРО». Даю согласие на передачу номера телефона ООО «МРИЯ.ПРО» для этих рассылок.",
   ],
 ];
 
@@ -85,7 +85,7 @@ export async function legalService(
       throw new Error("Invalid legal document");
     if (
       doc.status === "published" &&
-      /��������|\[(?:��������|���������|���������|����������|�� ����������|�����������)/i.test(
+      /ЧЕРНОВИК|\[(?:УТОЧНИТЬ|УТВЕРДИТЬ|ДОПОЛНИТЬ|ОПРЕДЕЛИТЬ|ДО ПУБЛИКАЦИИ|ЮРИДИЧЕСКОЕ)/i.test(
         doc.content,
       )
     )
@@ -146,7 +146,7 @@ export async function legalService(
         !definitions.some(([id]) => id === slug) ||
         (hash && !/^[a-f0-9]{64}$/.test(hash))
       )
-        throw new AppError(404, "�������� �� ������");
+        throw new AppError(404, "Документ не найден");
       const doc = hash
         ? await store.get(
             "SELECT * FROM legal_documents WHERE slug=? AND hash=?",
@@ -155,14 +155,14 @@ export async function legalService(
           )
         : visible.find((doc) => doc.slug === slug);
       if (!doc || (!preview && doc.status !== "published"))
-        throw new AppError(404, "�������� �� ������");
+        throw new AppError(404, "Документ не найден");
       return doc;
     },
     validate: (acceptances) => {
       if (!checkoutReady)
         throw new AppError(
           409,
-          "��������� ��� ������� ��� ���������. ���������� �������� ����������.",
+          "Документы для покупки ещё готовятся. Оформление временно недоступно.",
         );
       for (const slug of ["terms", "consent"]) {
         const doc = catalog.find((doc) => doc.slug === slug);
@@ -170,13 +170,13 @@ export async function legalService(
           throw new AppError(
             400,
             slug === "terms"
-              ? "������� ������� �������"
-              : "���������� ��������� �������� �� ��������� ������",
+              ? "Примите условия покупки"
+              : "Необходимо отдельное согласие на обработку данных",
           );
         if (acceptances[slug].hash !== doc.hash)
           throw new AppError(
             409,
-            "��������� ����������. �������� ����� ������ � ������������ � ����� ���������.",
+            "Документы обновились. Откройте форму заново и ознакомьтесь с новой редакцией.",
           );
       }
     },
@@ -184,7 +184,7 @@ export async function legalService(
       if (acceptance?.accepted === true && eventId !== "red-moon")
         throw new AppError(
           400,
-          "��� ��������� �������� �������� ������ ��� ��������� ������� ����� 31 ������� 2026 ����",
+          "Эта рекламная подписка доступна только для вечеринки «Гастро Двора» 31 октября 2026 года",
         );
       if (
         acceptance?.accepted === true &&
@@ -192,7 +192,7 @@ export async function legalService(
       )
         throw new AppError(
           409,
-          "������� ��������� �������� ����������. �������� ����� ������ ��� ������� �������������� �������.",
+          "Условия рекламной подписки обновились. Откройте форму заново или снимите необязательную галочку.",
         );
     },
     // Called inside the order transaction. All records commit with the order,
