@@ -1,5 +1,8 @@
 export type PriceTier = { up_to: number | null; price: number };
+export type TicketItem = { ticket_option: string; quantity: number };
 export type PriceLine = {
+  ticket_option?: string;
+  ticket_label?: string;
   tier?: number;
   quantity: number;
   unit_price: number;

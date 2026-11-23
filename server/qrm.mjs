@@ -172,7 +172,7 @@ export async function createPayment(
     merchant.is_nomenclature
       ? {
           nomenclature: lines.map((line) => ({
-            name: `Билет: ${event.title}${order.ticket_label ? ` · ${order.ticket_label}` : ""}`.slice(
+            name: `Билет: ${event.title}${line.ticket_label || order.ticket_label ? ` · ${line.ticket_label || order.ticket_label}` : ""}`.slice(
               0,
               100,
             ),

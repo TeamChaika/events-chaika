@@ -4493,3 +4493,249 @@ test("new-year layout preserves event settings and prices adult and child ticket
   );
   assert.equal(closed.status, 409);
 });
+
+async function familyEvent(h, capacity = 10) {
+  await h.login();
+  const base = await h.store.event("red-moon");
+  const result = await h.request("/admin/events", {
+    method: "POST",
+    body: {
+      ...base,
+      title: "Богемные истории",
+      layout: "new-year",
+      capacity,
+      price: 1200000,
+      price_tiers: null,
+      published: true,
+      sales_open: true,
+      ticket_options: [
+        { id: "child", label: "Детский", surcharge: 0 },
+        { id: "adult", label: "Взрослый", surcharge: 800000 },
+      ],
+    },
+  });
+  assert.equal(result.status, 201);
+  return result.body;
+}
+const familyItems = [
+  { ticket_option: "adult", quantity: 2 },
+  { ticket_option: "child", quantity: 1 },
+];
+const familyQuote = (h, id, items = familyItems, promo = "") =>
+  h.request(
+    `/events/${id}/quote?` +
+      new URLSearchParams({
+        quantity: String(items.reduce((n, item) => n + item.quantity, 0)),
+        ticket_items: JSON.stringify(items),
+        ...(promo ? { promo_code: promo } : {}),
+      }),
+  );
+
+test("mixed adult and child tickets make one immutable, idempotent order and one group ticket", async (t) => {
+  const h = await harness(t);
+  const e = await familyEvent(h);
+  const quoted = await familyQuote(h, e.id);
+  assert.equal(quoted.status, 200);
+  assert.equal(quoted.body.total, 5200000);
+  assert.deepEqual(
+    quoted.body.lines.map((l) => [l.ticket_option, l.quantity, l.unit_price]),
+    [
+      ["child", 1, 1200000],
+      ["adult", 2, 2000000],
+    ],
+  );
+  const key = randomUUID();
+  const body = {
+    ...guest,
+    event_id: e.id,
+    quantity: 3,
+    ticket_items: familyItems,
+    expected_total: 5200000,
+  };
+  const created = await h.order(body, key);
+  assert.equal(created.status, 201);
+  assert.equal(created.body.total, 5200000);
+  assert.match(created.body.ticket_label, /Детский × 1/);
+  assert.match(created.body.ticket_label, /Взрослый × 2/);
+  assert.equal(created.body.ticket_option, "");
+  const replay = await h.order(body, key);
+  assert.equal(replay.body.id, created.body.id);
+  assert.equal(
+    (
+      await h.order(
+        {
+          ...body,
+          ticket_items: [
+            { ticket_option: "adult", quantity: 1 },
+            { ticket_option: "child", quantity: 2 },
+          ],
+        },
+        key,
+      )
+    ).status,
+    409,
+  );
+  // Prices and labels belong to the saved order even after the editor changes them.
+  await h.store.run(
+    "UPDATE events SET price=?,ticket_options=? WHERE id=?",
+    1500000,
+    JSON.stringify([
+      { id: "child", label: "Новый детский", surcharge: 0 },
+      { id: "adult", label: "Новый взрослый", surcharge: 900000 },
+    ]),
+    e.id,
+  );
+  await h.store.markPaid(created.body.id);
+  const paid = (await h.request(`/orders/${created.body.access_token}`)).body;
+  assert.equal(paid.status, "paid");
+  assert.equal(paid.tickets.length, 3);
+  assert.equal(paid.total, 5200000);
+  assert.deepEqual(paid.price_breakdown, quoted.body.lines);
+  assert.equal(paid.ticket_label, created.body.ticket_label);
+  await h.login("door");
+  const scan = await h.request("/checkin/preview", {
+    method: "POST",
+    body: { event_id: e.id, code: paid.tickets[0].code },
+  });
+  assert.equal(scan.status, 200);
+  assert.equal(scan.body.group.issued, 3);
+  assert.equal(scan.body.ticket_label, created.body.ticket_label);
+});
+
+test("mixed selections reject invalid counts, foreign categories, ambiguous input and stale totals", async (t) => {
+  const h = await harness(t);
+  const e = await familyEvent(h);
+  const body = {
+    ...guest,
+    event_id: e.id,
+    quantity: 3,
+    ticket_items: familyItems,
+    expected_total: 5200000,
+  };
+  for (const patch of [
+    { quantity: 2 },
+    { ticket_option: "adult" },
+    { ticket_items: [] },
+    { ticket_items: [{ ticket_option: "child", quantity: 0 }] },
+    { ticket_items: [{ ticket_option: "adult", quantity: 1.5 }] },
+    { quantity: 11, ticket_items: [{ ticket_option: "adult", quantity: 11 }] },
+    {
+      ticket_items: [
+        { ticket_option: "child", quantity: 1 },
+        { ticket_option: "child", quantity: 2 },
+      ],
+    },
+    { ticket_items: [{ ticket_option: "foreign", quantity: 3 }] },
+  ]) {
+    const isolated = await harness(t);
+    const isolatedEvent = await familyEvent(isolated);
+    assert.equal(
+      (await isolated.order({ ...body, ...patch, event_id: isolatedEvent.id }))
+        .status,
+      400,
+    );
+  }
+  assert.equal(
+    (await h.order({ ...body, expected_total: 3600000 })).body.code,
+    "PRICE_CHANGED",
+  );
+  assert.equal(
+    (await h.request(`/events/${e.id}/quote?quantity=3&ticket_items=broken`))
+      .status,
+    400,
+  );
+  assert.equal(
+    (
+      await h.request(
+        `/events/${e.id}/quote?quantity=2&ticket_items=${encodeURIComponent(JSON.stringify(familyItems))}`,
+      )
+    ).status,
+    400,
+  );
+  assert.equal(
+    (
+      await h.order({
+        ...guest,
+        quantity: 3,
+        ticket_items: familyItems,
+        expected_total: 5200000,
+      })
+    ).status,
+    400,
+  );
+  assert.equal((await h.store.get("SELECT COUNT(*) n FROM orders")).n, 0);
+});
+
+test("mixed orders apply fixed and percentage promos across categories and reserve common capacity atomically", async (t) => {
+  const h = await harness(t);
+  const e = await familyEvent(h, 5);
+  const promo = {
+    code: "FAMILY",
+    kind: "fixed",
+    value: 50000,
+    active: true,
+    limit_scope: "orders",
+    max_uses: 1,
+  };
+  await h.store.run(
+    "UPDATE events SET promo_codes=? WHERE id=?",
+    JSON.stringify([promo]),
+    e.id,
+  );
+  const quoted = (await familyQuote(h, e.id, familyItems, "FAMILY")).body;
+  assert.equal(quoted.total, 5050000);
+  assert.equal(quoted.discount_total, 150000);
+  const body = {
+    ...guest,
+    event_id: e.id,
+    quantity: 3,
+    ticket_items: familyItems,
+    expected_total: quoted.total,
+    promo_code: "FAMILY",
+  };
+  const attempts = await Promise.all([h.order(body), h.order(body)]);
+  assert.deepEqual(attempts.map((r) => r.status).sort(), [201, 409]);
+  assert.equal((await h.store.event(e.id)).available, 2);
+  assert.equal(
+    (await h.order({ ...body, promo_code: undefined, expected_total: 5200000 }))
+      .status,
+    409,
+  );
+  await h.store.run(
+    "UPDATE events SET promo_codes=? WHERE id=?",
+    JSON.stringify([
+      {
+        ...promo,
+        kind: "percent",
+        value: 1500,
+        limit_scope: "tickets",
+        max_uses: 1,
+      },
+    ]),
+    e.id,
+  );
+  const items = [
+    { ticket_option: "adult", quantity: 1 },
+    { ticket_option: "child", quantity: 1 },
+  ];
+  // Existing held usage exhausts the same code, even when its counting scope changes.
+  assert.equal((await familyQuote(h, e.id, items, "FAMILY")).status, 400);
+  await h.store.run(
+    "UPDATE events SET promo_codes=? WHERE id=?",
+    JSON.stringify([
+      {
+        ...promo,
+        code: "PERCENT",
+        kind: "percent",
+        value: 1500,
+        limit_scope: "tickets",
+        max_uses: 1,
+      },
+    ]),
+    e.id,
+  );
+  const discounted = (await familyQuote(h, e.id, items, "PERCENT")).body;
+  assert.equal(discounted.total, 3020000);
+  assert.equal(discounted.promo.discounted_quantity, 1);
+  assert.equal(discounted.lines[0].ticket_option, "child");
+});

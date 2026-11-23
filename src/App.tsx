@@ -17,7 +17,12 @@ import {
   Download,
   LoaderCircle,
 } from "lucide-react";
-import { usePriceQuote, PriceBreakdown, TicketOptions } from "./Pricing";
+import {
+  usePriceQuote,
+  PriceBreakdown,
+  TicketOptions,
+  TicketQuantities,
+} from "./Pricing";
 import { Admin } from "./Admin";
 import { Team } from "./Team";
 import {
@@ -508,7 +513,7 @@ function Checkout({
   close: () => void;
   initialTicketOption?: string;
 }) {
-  const [quantity, setQuantity] = useState(1),
+  const [singleQuantity, setQuantity] = useState(1),
     [loading, setLoading] = useState(false),
     [error, setError] = useState("");
   const key = useRef(crypto.randomUUID());
@@ -520,11 +525,42 @@ function Checkout({
       event.ticket_options?.[0]?.id ||
       "",
   );
+  const mixed =
+    event.layout === "new-year" && (event.ticket_options?.length || 0) > 1;
+  const [counts, setCounts] = useState<Record<string, number>>(() =>
+    Object.fromEntries(
+      (event.ticket_options || []).map((option) => [
+        option.id,
+        option.id === ticketOption ? 1 : 0,
+      ]),
+    ),
+  );
+  const ticketItems = mixed
+    ? (event.ticket_options || []).flatMap((option) =>
+        counts[option.id]
+          ? [{ ticket_option: option.id, quantity: counts[option.id] }]
+          : [],
+      )
+    : undefined;
+  const quantity = ticketItems
+    ? ticketItems.reduce((sum, item) => sum + item.quantity, 0)
+    : singleQuantity;
+  function changeCount(id: string, delta: number) {
+    setCounts((current) => {
+      const next = (current[id] || 0) + delta;
+      const total =
+        Object.values(current).reduce((sum, count) => sum + count, 0) + delta;
+      return next < 0 || total > Math.min(10, event.available)
+        ? current
+        : { ...current, [id]: next };
+    });
+  }
   const { quote, quoteError, refreshQuote } = usePriceQuote(
     event.id,
     quantity,
     promoCode,
-    ticketOption,
+    mixed ? "" : ticketOption,
+    ticketItems,
   );
   const [legal, setLegal] = useState<LegalCatalog>();
   const [legalError, setLegalError] = useState("");
@@ -576,7 +612,11 @@ function Checkout({
           ...Object.fromEntries(form),
           event_id: event.id,
           quantity,
-          ...(ticketOption ? { ticket_option: ticketOption } : {}),
+          ...(ticketItems
+            ? { ticket_items: ticketItems }
+            : ticketOption
+              ? { ticket_option: ticketOption }
+              : {}),
           expected_total: quote.total,
           ...(promoCode ? { promo_code: promoCode } : {}),
           attribution: orderAttribution(event.id),
@@ -620,41 +660,54 @@ function Checkout({
       </div>
       <form onSubmit={submit}>
         <GuestFields />
-        <TicketOptions
-          event={event}
-          value={ticketOption}
-          onChange={setTicketOption}
-          disabled={loading}
-        />
-        <div className="quantity-row">
-          <div>
-            <strong>Количество билетов</strong>
-            <span>
-              {event.price_tiers
-                ? "Стоимость зависит от ценовой ступени"
-                : `${money(event.price + (event.ticket_options?.find((option) => option.id === ticketOption)?.surcharge || 0))} за гостя`}
-            </span>
-          </div>
-          <div className="stepper">
-            <button
-              type="button"
-              aria-label="Уменьшить количество"
-              disabled={loading || quantity <= 1}
-              onClick={() => setQuantity(quantity - 1)}
-            >
-              <Minus size={17} />
-            </button>
-            <output>{quantity}</output>
-            <button
-              type="button"
-              aria-label="Увеличить количество"
-              disabled={loading || quantity >= Math.min(10, event.available)}
-              onClick={() => setQuantity(quantity + 1)}
-            >
-              <Plus size={17} />
-            </button>
-          </div>
-        </div>
+        {mixed ? (
+          <TicketQuantities
+            event={event}
+            counts={counts}
+            onChange={changeCount}
+            disabled={loading}
+          />
+        ) : (
+          <>
+            <TicketOptions
+              event={event}
+              value={ticketOption}
+              onChange={setTicketOption}
+              disabled={loading}
+            />
+            <div className="quantity-row">
+              <div>
+                <strong>Количество билетов</strong>
+                <span>
+                  {event.price_tiers
+                    ? "Стоимость зависит от ценовой ступени"
+                    : `${money(event.price + (event.ticket_options?.find((option) => option.id === ticketOption)?.surcharge || 0))} за гостя`}
+                </span>
+              </div>
+              <div className="stepper">
+                <button
+                  type="button"
+                  aria-label="Уменьшить количество"
+                  disabled={loading || quantity <= 1}
+                  onClick={() => setQuantity(quantity - 1)}
+                >
+                  <Minus size={17} />
+                </button>
+                <output>{quantity}</output>
+                <button
+                  type="button"
+                  aria-label="Увеличить количество"
+                  disabled={
+                    loading || quantity >= Math.min(10, event.available)
+                  }
+                  onClick={() => setQuantity(quantity + 1)}
+                >
+                  <Plus size={17} />
+                </button>
+              </div>
+            </div>
+          </>
+        )}
         <div className="checkout-promo">
           <label>
             Промокод

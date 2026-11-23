@@ -17,6 +17,84 @@ export const ticketOptionsSchema = z
       new Set(rows.map((row) => row.id)).size === rows.length,
     "Первый вариант — без доплаты; идентификаторы вариантов не должны повторяться",
   );
+export const ticketItemsSchema = z
+  .array(
+    z.object({
+      ticket_option: z.string().regex(/^[a-z][a-z0-9-]{0,39}$/),
+      quantity: z.number().int().min(1).max(10),
+    }),
+  )
+  .min(1)
+  .max(10)
+  .refine(
+    (items) =>
+      new Set(items.map((item) => item.ticket_option)).size === items.length,
+    "Категория билета не должна повторяться",
+  );
+
+export function validateTicketSelection(quantity, optionId, items) {
+  if (items === undefined) return;
+  ticketItemsSchema.parse(items);
+  if (
+    optionId ||
+    items.reduce((sum, item) => sum + item.quantity, 0) !== quantity ||
+    quantity > 10
+  )
+    throw new Error("Проверьте категории и количество билетов");
+}
+
+// Allocate the common seat/price tiers once, then attach each category's surcharge.
+export function categoryLines(event, lines, items) {
+  const options = readTicketOptions(event.ticket_options);
+  if (
+    items.some(
+      (item) => !options.some((option) => option.id === item.ticket_option),
+    )
+  )
+    throw new Error("Вариант билета не найден для этого мероприятия");
+  const selection = options.flatMap((option) => {
+    const item = items.find((item) => item.ticket_option === option.id);
+    return item ? [{ ...option, quantity: item.quantity }] : [];
+  });
+  let index = 0,
+    used = 0;
+  const priced = selection.flatMap((option) => {
+    let remaining = option.quantity;
+    const result = [];
+    while (remaining > 0) {
+      const line = lines[index];
+      if (!line) throw new Error("Проверьте количество билетов");
+      const quantity = Math.min(remaining, line.quantity - used);
+      const unit_price = line.unit_price + option.surcharge;
+      result.push({
+        ...line,
+        ticket_option: option.id,
+        ticket_label: option.label,
+        quantity,
+        unit_price,
+        total: quantity * unit_price,
+      });
+      remaining -= quantity;
+      used += quantity;
+      if (used === line.quantity) {
+        index++;
+        used = 0;
+      }
+    }
+    return result;
+  });
+  return {
+    lines: priced,
+    ticket_option: selection.length === 1 ? selection[0].id : "",
+    ticket_label:
+      selection.length === 1
+        ? selection[0].label
+        : selection
+            .map((option) => `${option.label} × ${option.quantity}`)
+            .join(" · "),
+  };
+}
+
 export const readTicketOptions = (raw) =>
   ticketOptionsSchema.parse(
     raw ? (typeof raw === "string" ? JSON.parse(raw) : raw) : [],

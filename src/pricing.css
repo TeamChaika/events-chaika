@@ -178,3 +178,57 @@
     grid-column: 2;
   }
 }
+
+.ticket-quantities {
+  border: 0;
+  padding: 0;
+  margin: 24px 0;
+  min-width: 0;
+}
+.ticket-quantities legend {
+  font-weight: 700;
+  font-size: 14px;
+}
+.ticket-quantities > p,
+.ticket-quantities > small {
+  display: block;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.7;
+  margin: 8px 0;
+}
+.ticket-quantity-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 18px 0;
+  border-bottom: 1px solid var(--line);
+}
+.ticket-quantity-row strong {
+  display: block;
+  font-size: 14px;
+}
+.ticket-quantity-row > div > span {
+  display: block;
+  font-size: 11px;
+  color: var(--muted);
+  margin-top: 4px;
+}
+.ticket-quantity-row .stepper {
+  flex-shrink: 0;
+}
+.ny-page .ticket-quantity-row .stepper {
+  border-color: var(--line);
+}
+.ny-page .ticket-quantity-row .stepper button:hover {
+  background: #eee5d8;
+}
+@media (max-width: 360px) {
+  .ticket-quantity-row {
+    gap: 8px;
+  }
+  .ticket-quantity-row .stepper button {
+    width: 32px;
+  }
+}
