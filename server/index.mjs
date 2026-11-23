@@ -24,6 +24,8 @@ import {
   promoCodeSchema,
   ticketOptionsSchema,
   ticketOption,
+  ticketItemsSchema,
+  validateTicketSelection,
 } from "./pricing.mjs";
 import { channelReady, processOutbox } from "./delivery.mjs";
 import { displayStatus } from "./telegram-queue.mjs";
@@ -84,6 +86,7 @@ const customerSchema = z.object({
     .refine((s) => /^\+?[1-9]\d{9,14}$/.test(s), "Проверьте номер телефона"),
   email: z.email().max(160),
   quantity: z.number().int().min(1).max(10),
+  ticket_items: ticketItemsSchema.optional(),
   event_id: z.string().min(1).max(80),
   ticket_option: z
     .string()
@@ -406,6 +409,24 @@ export async function createApp({
       .min(1)
       .max(10)
       .parse(req.query.quantity);
+    const optionId = z
+      .string()
+      .max(40)
+      .parse(req.query.ticket_option || "");
+    let items;
+    try {
+      if (req.query.ticket_items !== undefined)
+        items = ticketItemsSchema.parse(
+          JSON.parse(z.string().max(2000).parse(req.query.ticket_items)),
+        );
+      validateTicketSelection(quantity, optionId, items);
+    } catch {
+      throw new AppError(
+        400,
+        "Проверьте категории и количество билетов",
+        "TICKET_OPTION_INVALID",
+      );
+    }
     const quote = await store.transaction(async () => {
       const e = await store.event(req.params.id);
       if (
@@ -418,11 +439,7 @@ export async function createApp({
         throw new AppError(409, "Продажа билетов закрыта");
       if (e.available < quantity)
         throw new AppError(409, "Недостаточно свободных билетов");
-      const optionId = z
-        .string()
-        .max(40)
-        .parse(req.query.ticket_option || "");
-      return store.quote(e.id, quantity, promoCode, optionId);
+      return store.quote(e.id, quantity, promoCode, optionId, items);
     });
     res.json(quote);
   });
@@ -528,6 +545,19 @@ export async function createApp({
   };
   app.post("/api/orders", orderLimit, async (req, res) => {
     const input = customerSchema.parse(req.body);
+    try {
+      validateTicketSelection(
+        input.quantity,
+        input.ticket_option,
+        input.ticket_items,
+      );
+    } catch {
+      throw new AppError(
+        400,
+        "Проверьте категории и количество билетов",
+        "TICKET_OPTION_INVALID",
+      );
+    }
     const promoCode = req.body.promo_code
       ? promoCodeSchema.parse(req.body.promo_code)
       : "";
@@ -611,6 +641,7 @@ export async function createApp({
         input.quantity,
         promoCode,
         input.ticket_option,
+        input.ticket_items,
       );
       if (
         ((e.price_tiers ||
@@ -626,10 +657,11 @@ export async function createApp({
           "PRICE_CHANGED",
         );
       const id = randomUUID();
+      const { ticket_items: _selection, ...customer } = input;
       const values = {
         id,
         access_token: token(),
-        ...input,
+        ...customer,
         ticket_option: price.ticket_option,
         ticket_label: price.ticket_label,
         unit_price: price.lines[0].unit_price,
@@ -1025,6 +1057,11 @@ export async function createApp({
   app.patch("/api/admin/events/:id", staff, admin, updateEvent);
   app.post("/api/admin/issue", staff, admin, async (req, res) => {
     const input = customerSchema.parse(req.body);
+    if (input.ticket_items)
+      throw new AppError(
+        400,
+        "Для ручной выдачи выберите одну категорию билетов",
+      );
     const method = z.enum(["invite", "cash"]).parse(req.body.method);
     if (method === "cash" && req.body.cash_received !== true)
       throw new AppError(400, "Подтвердите получение наличных");

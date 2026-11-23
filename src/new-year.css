@@ -1087,3 +1087,10 @@
 .ny-page .promo-summary {
   color: var(--ny-wine);
 }
+
+.ny-page .checkout-legal .checkbox-label > span {
+  color: #655342;
+}
+.ny-page .checkout-legal a {
+  color: #795434;
+}

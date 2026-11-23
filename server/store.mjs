@@ -12,6 +12,8 @@ import {
   discountedQuote,
   readTicketOptions,
   ticketOption,
+  validateTicketSelection,
+  categoryLines,
 } from "./pricing.mjs";
 import { openDatabase } from "./database.mjs";
 import { isTelegramChatId, isTelegramChatReference } from "./telegram.mjs";
@@ -355,7 +357,7 @@ export async function openStore(
     }
     return usage;
   };
-  const quote = async (id, quantity, promoCode = "", optionId = "") => {
+  const quote = async (id, quantity, promoCode = "", optionId = "", items) => {
     const e = await get("SELECT * FROM events WHERE id=?", id);
     if (!e) throw new AppError(404, "Мероприятие не найдено");
     const tiers = readTiers(e.price_tiers);
@@ -401,23 +403,30 @@ export async function openStore(
           eligible = Math.min(quantity, available);
       }
     }
-    let option;
+    let categories;
     try {
-      option = ticketOption(e, optionId);
+      validateTicketSelection(quantity, optionId, items);
+      const scheduled = scheduledLines(lines, readSchedule(e.price_schedule));
+      if (items !== undefined) categories = categoryLines(e, scheduled, items);
+      else {
+        const option = ticketOption(e, optionId);
+        categories = {
+          lines: scheduled.map((line) => {
+            const unit_price = line.unit_price + (option?.surcharge || 0);
+            return { ...line, unit_price, total: unit_price * line.quantity };
+          }),
+          ticket_option: option?.id || "",
+          ticket_label: option?.label || "",
+        };
+      }
     } catch (error) {
       throw new AppError(400, error.message, "TICKET_OPTION_INVALID");
     }
     try {
-      const priced = scheduledLines(lines, readSchedule(e.price_schedule)).map(
-        (line) => {
-          const unit_price = line.unit_price + (option?.surcharge || 0);
-          return { ...line, unit_price, total: unit_price * line.quantity };
-        },
-      );
       return {
-        ...discountedQuote(quantity, priced, promo, eligible),
-        ticket_option: option?.id || "",
-        ticket_label: option?.label || "",
+        ...discountedQuote(quantity, categories.lines, promo, eligible),
+        ticket_option: categories.ticket_option,
+        ticket_label: categories.ticket_label,
       };
     } catch (error) {
       throw new AppError(400, error.message, "PROMO_INVALID");

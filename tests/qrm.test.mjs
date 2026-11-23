@@ -390,3 +390,92 @@ test("live creation follows the terminal's receipt and nomenclature settings", a
   assert.equal(body.nomenclature[0].name.length, 100);
   assert.equal(body.nomenclature[0].amount, 500000);
 });
+
+test("mixed tickets send one payment with separate category names and exact amounts to QRM", async (t) => {
+  const keys = [
+    "QRM_API_BASE_URL",
+    "QRM_LIVE_API_KEY",
+    "QRM_EXPECTED_MERCHANT_ID",
+  ];
+  const previous = Object.fromEntries(
+    keys.map((key) => [key, process.env[key]]),
+  );
+  const original = global.fetch;
+  Object.assign(process.env, {
+    QRM_API_BASE_URL: "https://app.k1pay.ru",
+    QRM_LIVE_API_KEY: "fixture",
+    QRM_EXPECTED_MERCHANT_ID: "expected",
+  });
+  t.after(() => {
+    global.fetch = original;
+    for (const key of keys)
+      if (previous[key] === undefined) delete process.env[key];
+      else process.env[key] = previous[key];
+  });
+  let creations = 0;
+  global.fetch = async (url, init) => {
+    if (String(url).includes("check-api-key"))
+      return Response.json({
+        merchant_id: "expected",
+        firm_name: "Fixture",
+        qrt_is_b2c: true,
+        requires_receipt: true,
+        is_nomenclature: true,
+        subscription_end_date: "2099-01-01",
+      });
+    creations++;
+    const body = JSON.parse(init.body);
+    assert.equal(body.sum, 5200000);
+    assert.deepEqual(
+      body.nomenclature.map((line) => [
+        line.name,
+        line.count,
+        line.price,
+        line.amount,
+      ]),
+      [
+        ["Билет: Богемные истории · Взрослый", 2, 2000000, 4000000],
+        ["Билет: Богемные истории · Детский", 1, 1200000, 1200000],
+      ],
+    );
+    return Response.json({
+      results: {
+        operation_id: randomUUID(),
+        qr_link: "https://qr.nspk.ru/fixture",
+      },
+    });
+  };
+  const lines = [
+    {
+      ticket_option: "adult",
+      ticket_label: "Взрослый",
+      quantity: 2,
+      unit_price: 2000000,
+      total: 4000000,
+    },
+    {
+      ticket_option: "child",
+      ticket_label: "Детский",
+      quantity: 1,
+      unit_price: 1200000,
+      total: 1200000,
+    },
+  ];
+  await createPayment(
+    {
+      id: randomUUID(),
+      mode: "live",
+      quantity: 3,
+      unit_price: 2000000,
+      total: 5200000,
+      price_breakdown: JSON.stringify(lines),
+      ticket_label: "Взрослый × 2 · Детский × 1",
+      email: "qa@example.com",
+      webhook_token: "fixture",
+      access_token: "fixture",
+    },
+    { title: "Богемные истории" },
+    "https://events.example.com",
+  );
+  assert.equal(creations, 1);
+});

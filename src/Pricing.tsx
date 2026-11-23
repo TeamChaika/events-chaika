@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
+import { Minus, Plus } from "lucide-react";
 import {
   api,
   money,
   type EventData,
   type PriceQuote,
   type PriceTier,
+  type TicketItem,
 } from "./types";
 import "./pricing.css";
 
@@ -13,9 +15,19 @@ export function usePriceQuote(
   quantity: number,
   promoCode = "",
   ticketOption = "",
+  ticketItems?: TicketItem[],
 ) {
   const [revision, setRevision] = useState(0);
-  const requestKey = `${eventId}:${quantity}:${promoCode}:${ticketOption}:${revision}`;
+  const selection =
+    ticketItems === undefined ? "" : JSON.stringify(ticketItems);
+  const requestKey = JSON.stringify([
+    eventId,
+    quantity,
+    promoCode,
+    ticketOption,
+    selection,
+    revision,
+  ]);
   const [state, setState] = useState<{
     key: string;
     quote?: PriceQuote;
@@ -23,12 +35,17 @@ export function usePriceQuote(
   }>();
   useEffect(() => {
     const controller = new AbortController();
+    if (quantity < 1) {
+      setState({ key: requestKey, error: "Выберите хотя бы один билет" });
+      return;
+    }
     api<PriceQuote>(
       `/events/${encodeURIComponent(eventId)}/quote?` +
         new URLSearchParams({
           quantity: String(quantity),
           ...(promoCode ? { promo_code: promoCode } : {}),
           ...(ticketOption ? { ticket_option: ticketOption } : {}),
+          ...(selection ? { ticket_items: selection } : {}),
         }),
       { signal: controller.signal },
     )
@@ -38,7 +55,7 @@ export function usePriceQuote(
           setState({ key: requestKey, error: (error as Error).message });
       });
     return () => controller.abort();
-  }, [eventId, quantity, promoCode, ticketOption, requestKey]);
+  }, [eventId, quantity, promoCode, ticketOption, selection, requestKey]);
   return {
     quote: state?.key === requestKey ? state.quote : undefined,
     quoteError: state?.key === requestKey ? state.error : undefined,
@@ -82,6 +99,65 @@ export function TicketOptions({
   );
 }
 
+export function TicketQuantities({
+  event,
+  counts,
+  onChange,
+  disabled = false,
+}: {
+  event: EventData;
+  counts: Record<string, number>;
+  onChange: (id: string, delta: number) => void;
+  disabled?: boolean;
+}) {
+  const total = Object.values(counts).reduce((sum, count) => sum + count, 0);
+  const options = [...(event.ticket_options || [])].sort(
+    (a, b) => Number(b.id === "adult") - Number(a.id === "adult"),
+  );
+  return (
+    <fieldset className="ticket-quantities" disabled={disabled}>
+      <legend>Билеты для ваших гостей</legend>
+      <p>Взрослые и детские билеты можно оплатить одним заказом.</p>
+      {options.map((option) => (
+        <div className="ticket-quantity-row" key={option.id}>
+          <div>
+            <strong id={`category-${option.id}`}>{option.label}</strong>
+            <span>{money(event.price + option.surcharge)} за гостя</span>
+          </div>
+          <div className="stepper">
+            <button
+              type="button"
+              aria-label={`Уменьшить: ${option.label}`}
+              disabled={disabled || !counts[option.id]}
+              onClick={() => onChange(option.id, -1)}
+            >
+              <Minus size={17} />
+            </button>
+            <output
+              aria-labelledby={`category-${option.id}`}
+              aria-live="polite"
+            >
+              {counts[option.id] || 0}
+            </output>
+            <button
+              type="button"
+              aria-label={`Увеличить: ${option.label}`}
+              disabled={disabled || total >= Math.min(10, event.available)}
+              onClick={() => onChange(option.id, 1)}
+            >
+              <Plus size={17} />
+            </button>
+          </div>
+        </div>
+      ))}
+      <small>
+        Всего гостей: {total}. До {Math.min(10, event.available)} билетов в
+        одном заказе.
+      </small>
+    </fieldset>
+  );
+}
+
 export function PriceBreakdown({ quote }: { quote?: PriceQuote }) {
   return (
     <div className="price-breakdown" aria-live="polite">
@@ -89,6 +165,7 @@ export function PriceBreakdown({ quote }: { quote?: PriceQuote }) {
         quote.lines.map((line, index) => (
           <div key={index}>
             <span>
+              {line.ticket_label && <>{line.ticket_label} · </>}
               {line.quantity} × {money(line.unit_price)}
             </span>
             <span>{money(line.total)}</span>

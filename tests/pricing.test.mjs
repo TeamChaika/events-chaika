@@ -5,6 +5,8 @@ import {
   scheduledLines,
   discountedQuote,
   promoCodesSchema,
+  categoryLines,
+  validateTicketSelection,
 } from "../server/pricing.mjs";
 
 test("ticket-limited discounts split a tier without losing quantities or rounding per ticket", () => {
@@ -121,4 +123,64 @@ test("discounts are per ticket, percentages round per unit and invalid/free disc
       { code: "SAME", kind: "fixed", value: 100, active: false },
     ]),
   );
+});
+
+test("mixed categories share tier allocations and dated prices and keep labels when a discount splits a line", () => {
+  const event = {
+    ticket_options: [
+      { id: "child", label: "Детский", surcharge: 0 },
+      { id: "adult", label: "Взрослый", surcharge: 800000 },
+    ],
+  };
+  const items = [
+    { ticket_option: "adult", quantity: 2 },
+    { ticket_option: "child", quantity: 2 },
+  ];
+  validateTicketSelection(4, "", items);
+  const base = [
+    { tier: 0, quantity: 1, unit_price: 1200000, total: 1200000 },
+    { tier: 1, quantity: 3, unit_price: 1500000, total: 4500000 },
+  ];
+  const categories = categoryLines(event, base, items);
+  assert.deepEqual(
+    categories.lines.map((l) => [
+      l.tier,
+      l.ticket_option,
+      l.quantity,
+      l.unit_price,
+    ]),
+    [
+      [0, "child", 1, 1200000],
+      [1, "child", 1, 1500000],
+      [1, "adult", 2, 2300000],
+    ],
+  );
+  const dated = categoryLines(
+    event,
+    scheduledLines(base, [
+      { starts_at: "2020-01-01T00:00:00Z", price: 1600000 },
+    ]),
+    items,
+  );
+  assert.deepEqual(
+    dated.lines.map((l) => l.unit_price),
+    [1600000, 1600000, 2400000],
+  );
+  const discounted = discountedQuote(
+    4,
+    categories.lines,
+    { code: "PART", kind: "fixed", value: 50000 },
+    3,
+  );
+  assert.deepEqual(
+    discounted.lines.map((l) => [l.ticket_label, l.quantity, l.unit_price]),
+    [
+      ["Детский", 1, 1150000],
+      ["Детский", 1, 1450000],
+      ["Взрослый", 1, 2250000],
+      ["Взрослый", 1, 2300000],
+    ],
+  );
+  assert.equal(discounted.discount_total, 150000);
+  assert.throws(() => validateTicketSelection(3, "", items), /количество/);
 });
