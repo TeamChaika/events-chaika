@@ -10,6 +10,8 @@ import {
 } from "./types";
 import "./pricing.css";
 
+const gastrodvorTicketOrder = ["basic", "premium", "child", "teen"];
+
 export function usePriceQuote(
   eventId: string,
   quantity: number,
@@ -111,13 +113,24 @@ export function TicketQuantities({
   disabled?: boolean;
 }) {
   const total = Object.values(counts).reduce((sum, count) => sum + count, 0);
-  const options = [...(event.ticket_options || [])].sort(
-    (a, b) => Number(b.id === "adult") - Number(a.id === "adult"),
+  const gastrodvor = event.layout === "gastrodvor-new-year";
+  const rank = (id: string) => {
+    const position = gastrodvorTicketOrder.indexOf(id);
+    return position < 0 ? gastrodvorTicketOrder.length : position;
+  };
+  const options = [...(event.ticket_options || [])].sort((a, b) =>
+    gastrodvor
+      ? rank(a.id) - rank(b.id)
+      : Number(b.id === "adult") - Number(a.id === "adult"),
   );
   return (
     <fieldset className="ticket-quantities" disabled={disabled}>
       <legend>Билеты для ваших гостей</legend>
-      <p>Взрослые и детские билеты можно оплатить одним заказом.</p>
+      <p>
+        {gastrodvor
+          ? "Билеты разных категорий можно оплатить одним заказом."
+          : "Взрослые и детские билеты можно оплатить одним заказом."}
+      </p>
       {options.map((option) => (
         <div className="ticket-quantity-row" key={option.id}>
           <div>

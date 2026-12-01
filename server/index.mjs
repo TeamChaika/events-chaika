@@ -110,7 +110,9 @@ const eventSchema = z.object({
   age: z.number().int().min(-1).max(21),
   telegram_chat_id: eventChatSchema.optional(),
   payment_account: z.enum(["default", "livadia"]).optional(),
-  layout: z.enum(["default", "odisseya", "new-year"]).optional(),
+  layout: z
+    .enum(["default", "odisseya", "new-year", "gastrodvor-new-year"])
+    .optional(),
   contact_phone: z
     .string()
     .trim()
@@ -121,7 +123,7 @@ const eventSchema = z.object({
   hero_image: z
     .string()
     .regex(
-      /^\/(?:assets\/(?:red-moon\.png|odisseya\.jpg|livadia-new-year\/theatre-hero\.webp)|media\/[a-f0-9]{48}\.(?:png|jpg|webp))$/,
+      /^\/(?:assets\/(?:red-moon\.png|odisseya\.jpg|livadia-new-year\/theatre-hero\.webp|gastrodvor-new-year\/poster\.webp)|media\/[a-f0-9]{48}\.(?:png|jpg|webp))$/,
     )
     .default("/assets/red-moon.png"),
 });

@@ -609,7 +609,6 @@ test("an operator retry keeps the only known message ID and the original chat", 
 
 test("upgrading the pre-routing schema preserves pending orders and never guesses the chat of a historical delivery", async (t) => {
   const directory = await mkdtemp(join(tmpdir(), "chaika-telegram-upgrade-"));
-  t.after(() => rm(directory, { recursive: true, force: true }));
   const dbPath = join(directory, "events.sqlite");
   const keys = [
     "DELIVERY_ENABLED",
@@ -631,6 +630,7 @@ test("upgrading the pre-routing schema preserves pending orders and never guesse
   });
   delete process.env.TELEGRAM_LEGACY_CHAT_ID;
   const first = await harness(t, { dbPath });
+  t.after(() => rm(directory, { recursive: true, force: true }));
   const delivered = (await first.order()).body.id;
   const pending = (await first.order()).body.id;
   const uncertain = (await first.order()).body.id;
@@ -2574,10 +2574,10 @@ test("order and its acceptance evidence roll back together on an internal failur
 
 test("accepted documents survive restart and publishing a new version; old text cannot be rewritten", async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "chaika-legal-"));
-  // Registered first, so cleanup runs after the harness closes the database.
-  t.after(() => rm(dir, { recursive: true, force: true }));
   const dbPath = join(dir, "test.sqlite");
   const h = await harness(t, { dbPath });
+  // after hooks run in registration order; close SQLite before removing it.
+  t.after(() => rm(dir, { recursive: true, force: true }));
   const order = await h.order();
   const changed = fixtureLegalDocuments.map((doc) => ({
     ...doc,
@@ -4530,6 +4530,94 @@ const familyQuote = (h, id, items = familyItems, promo = "") =>
         ...(promo ? { promo_code: promo } : {}),
       }),
   );
+
+test("Gastrodvor New Year checkout prices and saves all four ticket categories in one order", async (t) => {
+  const h = await harness(t);
+  await h.login();
+  const base = await h.store.event("red-moon");
+  const created = await h.request("/admin/events", {
+    method: "POST",
+    body: {
+      ...base,
+      title: "Гранд-отель Гастродвор. 365 ключей от счастья",
+      layout: "gastrodvor-new-year",
+      hero_image: "/assets/gastrodvor-new-year/poster.webp",
+      price: 1200000,
+      price_tiers: null,
+      capacity: 5,
+      published: true,
+      sales_open: true,
+      ticket_options: [
+        { id: "child", label: "Детский", surcharge: 0 },
+        { id: "basic", label: "Базовый", surcharge: 800000 },
+        { id: "premium", label: "Премиум", surcharge: 1300000 },
+        { id: "teen", label: "Подростковый", surcharge: 300000 },
+      ],
+    },
+  });
+  assert.equal(created.status, 201);
+  assert.equal(created.body.layout, "gastrodvor-new-year");
+  assert.equal(
+    created.body.hero_image,
+    "/assets/gastrodvor-new-year/poster.webp",
+  );
+  const eventId = created.body.id;
+  await h.request("/auth/logout", { method: "POST" });
+  const items = [
+    { ticket_option: "basic", quantity: 2 },
+    { ticket_option: "premium", quantity: 1 },
+    { ticket_option: "child", quantity: 1 },
+    { ticket_option: "teen", quantity: 1 },
+  ];
+  const quote = await familyQuote(h, eventId, items);
+  assert.equal(quote.status, 200);
+  assert.equal(quote.body.total, 9200000);
+  assert.deepEqual(
+    quote.body.lines.map((line) => [
+      line.ticket_option,
+      line.quantity,
+      line.unit_price,
+    ]),
+    [
+      ["child", 1, 1200000],
+      ["basic", 2, 2000000],
+      ["premium", 1, 2500000],
+      ["teen", 1, 1500000],
+    ],
+  );
+  const order = await h.order({
+    ...guest,
+    event_id: eventId,
+    quantity: 5,
+    ticket_items: items,
+    expected_total: 9200000,
+  });
+  assert.equal(order.status, 201);
+  assert.equal(order.body.total, 9200000);
+  assert.deepEqual(order.body.price_breakdown, quote.body.lines);
+  const orderPath = `/orders/${order.body.access_token}`;
+  const payment = await h.request(orderPath + "/demo-pay", {
+    method: "POST",
+    body: {},
+  });
+  assert.equal(payment.status, 200);
+  const paid = (await h.request(orderPath)).body;
+  assert.equal(paid.status, "paid");
+  assert.equal(paid.tickets.length, 5);
+  assert.equal(new Set(paid.tickets.map((ticket) => ticket.code)).size, 5);
+  assert.deepEqual(paid.price_breakdown, quote.body.lines);
+  await h.login("door");
+  const group = await h.request("/checkin/preview", {
+    method: "POST",
+    body: { event_id: eventId, code: paid.tickets[0].code },
+  });
+  assert.equal(group.status, 200);
+  assert.equal(group.body.group.issued, 5);
+  assert.equal(
+    group.body.ticket_label,
+    "Детский × 1 · Базовый × 2 · Премиум × 1 · Подростковый × 1",
+  );
+});
 
 test("mixed adult and child tickets make one immutable, idempotent order and one group ticket", async (t) => {
   const h = await harness(t);

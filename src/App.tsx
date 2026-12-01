@@ -83,6 +83,13 @@ const LandingPreviewSections = React.lazy(
 );
 
 const NewYearLanding = React.lazy(() => import("./NewYearLanding"));
+const GastrodvorNewYearLanding = React.lazy(
+  () => import("./GastrodvorNewYearLanding"),
+);
+
+function isNewYearLayout(layout: EventData["layout"]) {
+  return layout === "new-year" || layout === "gastrodvor-new-year";
+}
 
 function Countdown({ event }: { event: EventData }) {
   const [time, setTime] = useState(Date.now());
@@ -293,7 +300,11 @@ function EventLanding({
     () => matchMedia("(prefers-reduced-motion: reduce)").matches,
   );
   const canBuy = ticketStatus(event, Date.now()) === "open";
-  if (event.layout === "new-year")
+  const YearLanding =
+    event.layout === "gastrodvor-new-year"
+      ? GastrodvorNewYearLanding
+      : NewYearLanding;
+  if (isNewYearLayout(event.layout))
     return (
       <React.Suspense
         fallback={
@@ -302,11 +313,11 @@ function EventLanding({
           </div>
         }
       >
-        <NewYearLanding
+        <YearLanding
           event={event}
           canBuy={canBuy}
           preview={config.demo || config.paymentMode === "sandbox"}
-          onBuy={(option) => {
+          onBuy={(option: string) => {
             setBuyOption(option);
             setBuy(true);
           }}
@@ -320,7 +331,7 @@ function EventLanding({
               close={() => setBuy(false)}
             />
           )}
-        </NewYearLanding>
+        </YearLanding>
       </React.Suspense>
     );
   if (event.layout === "odisseya")
@@ -525,8 +536,8 @@ function Checkout({
       event.ticket_options?.[0]?.id ||
       "",
   );
-  const mixed =
-    event.layout === "new-year" && (event.ticket_options?.length || 0) > 1;
+  const newYearLayout = isNewYearLayout(event.layout);
+  const mixed = newYearLayout && (event.ticket_options?.length || 0) > 1;
   const [counts, setCounts] = useState<Record<string, number>>(() =>
     Object.fromEntries(
       (event.ticket_options || []).map((option) => [
@@ -643,7 +654,7 @@ function Checkout({
       title={
         event.layout === "odisseya"
           ? "Билеты на «Одиссею»"
-          : event.layout === "new-year"
+          : newYearLayout
             ? `Билеты на «${event.title}»`
             : "Ваш пропуск в ночь"
       }

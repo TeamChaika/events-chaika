@@ -1,0 +1,816 @@
+.gny-page {
+  --gny-plum: #311325;
+  --gny-deep: #260d1e;
+  --gny-wine: #591d37;
+  --gny-gold: #e7b77d;
+  --gny-cream: #fff1db;
+  --gny-rose-paper: #fae3d8;
+  --gny-soft: #d7bec9;
+  --gny-rule: #e7b77d45;
+  --gny-serif: Georgia, "Times New Roman", serif;
+  background: var(--gny-plum);
+  color: var(--gny-cream);
+  font-family: "Manrope Variable", Arial, sans-serif;
+  font-size: 15px;
+  line-height: 1.6;
+}
+
+.gny-page :where(section[id]) {
+  scroll-margin-top: 20px;
+}
+
+.gny-page :where(a, button):focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 4px;
+}
+
+.event-catalog-back[data-layout="gastrodvor-new-year"] {
+  background: #311325;
+  color: #e7b77d;
+}
+
+.event-catalog-back[data-layout="gastrodvor-new-year"] a {
+  color: inherit;
+}
+
+.gny-wrap {
+  width: min(1280px, calc(100% - 80px));
+  margin-inline: auto;
+}
+
+.gny-skip {
+  position: absolute;
+  z-index: 5;
+  inset: 12px auto auto 12px;
+  padding: 10px 16px;
+  background: var(--gny-cream);
+  color: var(--gny-deep);
+  transform: translateY(-180%);
+}
+
+.gny-skip:focus {
+  transform: none;
+}
+
+.gny-preview {
+  padding: 6px 16px;
+  background: var(--gny-gold);
+  color: var(--gny-deep);
+  text-align: center;
+  font-size: 12px;
+  font-weight: 750;
+}
+
+.gny-header {
+  min-height: 76px;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  gap: 20px;
+  align-items: center;
+}
+
+.gny-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  width: max-content;
+  font-family: var(--gny-serif);
+  font-size: 24px;
+  line-height: 1.2;
+}
+
+.gny-brand svg {
+  color: var(--gny-gold);
+}
+
+.gny-nav {
+  display: flex;
+  gap: clamp(18px, 3vw, 42px);
+}
+
+.gny-nav a {
+  padding-block: 10px;
+  color: var(--gny-soft);
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.gny-nav a:hover,
+.gny-text-link:hover {
+  color: var(--gny-gold);
+}
+
+.gny-header-action {
+  display: inline-flex;
+  justify-self: end;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding-inline: 16px;
+  border: 1px solid var(--gny-rule);
+  border-radius: 999px;
+  color: var(--gny-gold);
+  font-size: 13px;
+  font-weight: 750;
+}
+
+.gny-header-action:hover {
+  border-color: var(--gny-gold);
+  background: #e7b77d16;
+}
+
+.gny-hero {
+  display: grid;
+  grid-template-columns: 0.91fr 1.09fr;
+  min-height: clamp(490px, 42vw, 615px);
+  overflow: hidden;
+  position: relative;
+  border: 1px solid var(--gny-rule);
+  border-radius: 20px 20px 7px 7px;
+  background: var(--gny-deep);
+}
+
+.gny-hero-copy {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  padding: clamp(34px, 4vw, 62px);
+  min-width: 0;
+  background: radial-gradient(
+    ellipse at 30% 5%,
+    #622d45 0%,
+    #3b172d 55%,
+    #2d1024 100%
+  );
+}
+
+.gny-hero-kicker {
+  margin-bottom: 20px;
+  color: var(--gny-gold);
+  font-size: 12px;
+  font-weight: 750;
+  letter-spacing: 0.075em;
+}
+
+.gny-hero h1 {
+  color: var(--gny-cream);
+  font: normal clamp(39px, 4.65vw, 73px) / 0.99 var(--gny-serif);
+  letter-spacing: -0.055em;
+}
+
+.gny-title-prefix,
+.gny-title-name,
+.gny-title-subtitle {
+  display: block;
+}
+
+.gny-title-prefix {
+  margin-bottom: 3px;
+  font-size: 0.61em;
+  letter-spacing: -0.035em;
+}
+
+.gny-title-name {
+  color: #f3a5ab;
+}
+
+.gny-title-subtitle {
+  margin-top: 13px;
+  color: var(--gny-gold);
+  font-size: 0.48em;
+  line-height: 1.08;
+  letter-spacing: -0.018em;
+}
+
+.gny-hero-description {
+  max-width: 33ch;
+  margin-top: 21px;
+  color: #f4dce2;
+  font-size: clamp(15px, 1.3vw, 17px);
+}
+
+.gny-hero-facts {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  margin-top: 24px;
+  padding-top: 17px;
+  border-top: 1px solid var(--gny-rule);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.gny-hero-facts svg {
+  color: var(--gny-gold);
+}
+
+.gny-hero-facts strong,
+.gny-hero-facts span {
+  display: block;
+}
+
+.gny-hero-facts strong {
+  font-size: 13px;
+}
+
+.gny-hero-facts span {
+  margin-top: 3px;
+  color: var(--gny-soft);
+}
+
+.gny-hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 21px;
+  margin-top: 26px;
+}
+
+.gny-button,
+.gny-ticket-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 11px;
+  min-height: 48px;
+  padding: 10px 18px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: var(--gny-gold);
+  color: var(--gny-deep);
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.gny-button:hover {
+  background: #f5cd9d;
+}
+
+.gny-text-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding-block: 10px;
+  color: var(--gny-cream);
+  font-size: 13px;
+  font-weight: 750;
+}
+
+.gny-hero-art {
+  container-type: size;
+  position: relative;
+  overflow: hidden;
+  min-width: 0;
+  min-height: 100%;
+  margin: 0;
+  background: #a84563;
+}
+
+.gny-hero-art img {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: 120%;
+  width: max(100%, 174cqh);
+  height: auto;
+  display: block;
+  transform: translateX(-50%);
+}
+
+.gny-hero-art::before,
+.gny-hero-art::after {
+  position: absolute;
+  content: "";
+  pointer-events: none;
+}
+
+.gny-hero-art::before {
+  z-index: 1;
+  inset: 0;
+  background: linear-gradient(0deg, #260d1ebd, transparent 40%);
+}
+
+.gny-hero-art::after {
+  z-index: 1;
+  inset: 13px;
+  border: 1px solid #fff1db60;
+  border-radius: 9px 9px 2px 2px;
+}
+
+.gny-hero-art figcaption {
+  position: absolute;
+  z-index: 2;
+  right: 24px;
+  bottom: 23px;
+}
+
+.gny-hero-art a {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 38px;
+  padding: 7px 12px;
+  border: 1px solid #fff1db69;
+  border-radius: 99px;
+  background: #311325df;
+  color: var(--gny-cream);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.gny-hero-art a:hover {
+  background: var(--gny-deep);
+}
+
+.gny-program {
+  padding-block: clamp(72px, 9.5vw, 140px);
+}
+
+.gny-program-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 0.68fr) minmax(0, 1.32fr);
+  align-items: start;
+  gap: clamp(36px, 7vw, 105px);
+}
+
+.gny-page :is(.gny-program, .gny-menu, .gny-tickets, .gny-location) h2 {
+  font: normal clamp(35px, 5vw, 66px) / 1.04 var(--gny-serif);
+  letter-spacing: -0.045em;
+  text-wrap: balance;
+}
+
+.gny-key-mark {
+  display: grid;
+  place-items: center;
+  width: 57px;
+  height: 57px;
+  margin-bottom: 20px;
+  border: 1px solid var(--gny-rule);
+  border-radius: 50%;
+  color: var(--gny-gold);
+}
+
+.gny-section-intro p {
+  max-width: 42ch;
+  margin-top: 16px;
+  color: var(--gny-soft);
+}
+
+.gny-program-times {
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--gny-rule);
+  list-style: none;
+}
+
+.gny-program-times li {
+  display: grid;
+  grid-template-columns: minmax(108px, 0.42fr) minmax(0, 1.58fr);
+  gap: 18px;
+  padding-block: 19px;
+  border-bottom: 1px solid var(--gny-rule);
+}
+
+.gny-time {
+  color: var(--gny-gold);
+  font-size: 13px;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+}
+
+.gny-program-times h3 {
+  margin-bottom: 5px;
+  color: var(--gny-cream);
+  font: normal clamp(20px, 2.2vw, 30px) / 1.12 var(--gny-serif);
+  letter-spacing: -0.022em;
+}
+
+.gny-program-times p {
+  max-width: 58ch;
+  color: var(--gny-soft);
+  font-size: 14px;
+}
+
+.gny-menu {
+  padding-block: clamp(56px, 7vw, 106px);
+  background: var(--gny-rose-paper);
+  color: var(--gny-plum);
+  color-scheme: light;
+}
+
+.gny-menu-heading > p,
+.gny-tickets-heading > p {
+  margin-top: 10px;
+  font-size: 15px;
+}
+
+.gny-menu-heading > p {
+  color: #704451;
+}
+
+.gny-menu-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 25px 0 23px;
+}
+
+.gny-menu-tabs button {
+  min-height: 44px;
+  padding: 8px 17px;
+  border: 1px solid #ad7783;
+  border-radius: 99px;
+  background: transparent;
+  color: var(--gny-wine);
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.gny-menu-tabs button:hover {
+  border-color: var(--gny-wine);
+  background: #591d3711;
+}
+
+.gny-menu-tabs button[aria-pressed="true"] {
+  border-color: var(--gny-wine);
+  background: var(--gny-wine);
+  color: var(--gny-cream);
+}
+
+.gny-menu-tabs button:focus-visible {
+  outline-color: var(--gny-wine);
+}
+
+.gny-menu-panel {
+  display: grid;
+  align-items: start;
+  grid-template-columns: minmax(0, 1.45fr) minmax(255px, 0.55fr);
+  gap: clamp(25px, 5vw, 72px);
+}
+
+.gny-menu-courses {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px 22px;
+}
+
+.gny-menu-courses section {
+  padding: 15px 0 0;
+  border-top: 1px solid #a55f715e;
+}
+
+.gny-menu-courses h3 {
+  margin-bottom: 6px;
+  color: var(--gny-wine);
+  font: normal clamp(21px, 2vw, 29px) / 1.14 var(--gny-serif);
+  letter-spacing: -0.025em;
+}
+
+.gny-menu-courses section > p {
+  margin-bottom: 7px;
+  color: #704451;
+  font-size: 13px;
+  font-style: italic;
+}
+
+.gny-menu-courses ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.gny-menu-courses li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 0;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.gny-menu-courses li small {
+  flex-shrink: 0;
+  color: #704451;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.gny-menu-note {
+  grid-column: 1 / -1;
+  color: #704451;
+  font-size: 13px;
+}
+
+.gny-menu-art {
+  width: min(100%, 330px);
+  margin: 0 0 0 auto;
+}
+
+.gny-menu-art a {
+  display: block;
+  border: 1px solid #a55f7161;
+  border-radius: 6px;
+  overflow: hidden;
+  background: #f2c7ba;
+  color: var(--gny-wine);
+}
+
+.gny-menu-art img {
+  display: block;
+  width: 100%;
+  max-height: 500px;
+  height: auto;
+  object-fit: cover;
+  object-position: center top;
+}
+
+.gny-menu-art span {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 44px;
+  padding: 9px 12px;
+  background: #fff1e0;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.gny-menu-art a:hover span {
+  background: #fff7ec;
+}
+
+.gny-tickets {
+  padding-block: clamp(64px, 8vw, 115px);
+  background: linear-gradient(156deg, #4c1b34, var(--gny-plum) 65%);
+}
+
+.gny-tickets-heading > p {
+  color: var(--gny-soft);
+}
+
+.gny-sale-status {
+  margin-top: 12px;
+  color: var(--gny-gold);
+  font-weight: 750;
+}
+
+.gny-ticket-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 17px;
+  margin-top: 24px;
+}
+
+.gny-ticket-grid:empty {
+  display: none;
+}
+
+.gny-ticket {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  gap: 13px;
+  align-items: start;
+  padding: clamp(18px, 2.5vw, 31px);
+  border: 1px solid var(--gny-rule);
+  border-radius: 13px 13px 5px 5px;
+  background: #fff1db06;
+}
+
+.gny-ticket-copy h3,
+.gny-ticket-price strong {
+  color: var(--gny-cream);
+  font: normal clamp(22px, 2.35vw, 34px) / 1.12 var(--gny-serif);
+  letter-spacing: -0.037em;
+}
+
+.gny-ticket-copy p {
+  margin-top: 6px;
+  color: var(--gny-soft);
+  font-size: 13px;
+}
+
+.gny-ticket-price {
+  text-align: right;
+  font-variant-numeric: lining-nums tabular-nums;
+  white-space: nowrap;
+}
+
+.gny-ticket-price strong {
+  display: block;
+  color: var(--gny-gold);
+}
+
+.gny-ticket-price span {
+  display: block;
+  margin-top: 2px;
+  color: var(--gny-soft);
+  font-size: 11px;
+}
+
+.gny-ticket-button {
+  justify-self: start;
+  min-height: 44px;
+  padding-inline: 13px;
+  border-color: #e7b77d90;
+  background: transparent;
+  color: var(--gny-gold);
+}
+
+.gny-ticket-button:hover {
+  background: var(--gny-gold);
+  color: var(--gny-deep);
+}
+
+.gny-ticket-help {
+  margin-top: 18px;
+  color: var(--gny-soft);
+  font-size: 13px;
+}
+
+.gny-ticket-help a {
+  color: var(--gny-cream);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  white-space: nowrap;
+}
+
+.gny-location {
+  padding-block: 43px;
+  border-block: 1px solid var(--gny-rule);
+  background: var(--gny-deep);
+}
+
+.gny-location-grid {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 15px 26px;
+}
+
+.gny-page .gny-location h2 {
+  font-size: clamp(27px, 3.2vw, 45px);
+}
+
+.gny-location p {
+  margin-top: 6px;
+  color: var(--gny-soft);
+  font-size: 13px;
+}
+
+.gny-location-links a {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: fit-content;
+  min-height: 40px;
+  color: var(--gny-cream);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.gny-location-links svg {
+  color: var(--gny-gold);
+}
+
+.gny-location-links a:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.gny-footer {
+  padding-block: 23px 26px;
+  background: var(--gny-deep);
+  color: var(--gny-soft);
+}
+
+@media (max-width: 1020px) {
+  .gny-wrap {
+    width: calc(100% - 48px);
+  }
+
+  .gny-hero {
+    min-height: 455px;
+  }
+
+  .gny-hero-copy {
+    padding: 34px 27px;
+  }
+
+  .gny-program-grid {
+    gap: 35px;
+  }
+
+  .gny-menu-panel {
+    grid-template-columns: minmax(0, 1fr) minmax(210px, 0.48fr);
+  }
+}
+
+@media (max-width: 750px) {
+  .gny-wrap {
+    width: calc(100% - 32px);
+  }
+
+  .gny-header {
+    position: sticky;
+    z-index: 4;
+    top: 0;
+    width: 100%;
+    min-height: 64px;
+    grid-template-columns: 1fr auto;
+    padding-inline: 16px;
+    border-bottom: 1px solid var(--gny-rule);
+    background: var(--gny-plum);
+  }
+
+  .gny-page :where(section[id]) {
+    scroll-margin-top: 40px;
+  }
+
+  .gny-nav {
+    display: none;
+  }
+
+  .gny-hero {
+    min-height: 0;
+    grid-template-columns: 1fr;
+  }
+
+  .gny-hero-copy {
+    padding: 29px 23px 27px;
+  }
+
+  .gny-hero h1 {
+    font-size: clamp(41px, 10.2vw, 63px);
+  }
+
+  .gny-hero-kicker {
+    margin-bottom: 15px;
+  }
+
+  .gny-hero-facts {
+    margin-top: 20px;
+  }
+
+  .gny-hero-art {
+    min-height: 0;
+    height: clamp(200px, 59vw, 300px);
+  }
+
+  .gny-program-grid {
+    grid-template-columns: 1fr;
+    gap: 24px;
+  }
+
+  .gny-key-mark {
+    width: 47px;
+    height: 47px;
+    margin-bottom: 13px;
+  }
+
+  .gny-menu-panel {
+    grid-template-columns: 1fr;
+  }
+
+  .gny-menu-art {
+    margin-inline: auto;
+  }
+
+  .gny-ticket-grid {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+}
+
+@media (max-width: 430px) {
+  .gny-hero-copy {
+    padding-inline: 19px;
+  }
+
+  .gny-hero-actions {
+    gap: 8px 13px;
+  }
+
+  .gny-program-times li {
+    grid-template-columns: 1fr;
+    gap: 5px;
+  }
+
+  .gny-menu-tabs {
+    gap: 6px;
+  }
+
+  .gny-menu-tabs button {
+    padding-inline: 11px;
+    font-size: 11px;
+  }
+
+  .gny-menu-courses {
+    grid-template-columns: 1fr;
+    gap: 14px;
+  }
+}

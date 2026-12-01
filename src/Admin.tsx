@@ -97,6 +97,15 @@ type StaffIdentity = {
   staff_id: string | null;
   display_name: string | null;
 };
+const gastrodvorPoster = "/assets/gastrodvor-new-year/poster.webp";
+const standardPoster = "/assets/red-moon.png";
+const gastrodvorTicketOptions = [
+  { id: "child", label: "Детский · 3–12 лет", surcharge: 0 },
+  { id: "basic", label: "Базовый", surcharge: 800000 },
+  { id: "premium", label: "Премиум", surcharge: 1300000 },
+  { id: "teen", label: "Подростковый · 13–17 лет", surcharge: 300000 },
+];
+
 export function Admin() {
   const requestedWristbands = location.pathname.startsWith("/wristbands");
   const requestedDoor =
@@ -1067,10 +1076,17 @@ function eventFormValues(
 ): Record<string, unknown> {
   const fields = new FormData(form);
   const ticketOptions = options?.map((option) => {
-    const name = `surcharge_${option.id}`;
-    const surcharge = Math.round(Number(fields.get(name)) * 100);
-    fields.delete(name);
-    return { ...option, surcharge };
+    const surchargeField = `surcharge_${option.id}`;
+    const labelField = `category_label_${option.id}`;
+    const surcharge = Math.round(Number(fields.get(surchargeField)) * 100);
+    const label = fields.get(labelField);
+    fields.delete(surchargeField);
+    fields.delete(labelField);
+    return {
+      ...option,
+      label: typeof label === "string" ? label : option.label,
+      surcharge,
+    };
   });
   return {
     ...Object.fromEntries(fields),
@@ -1097,9 +1113,20 @@ function EventEditor({
   const [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
   const e = event === "new" ? undefined : event;
-  const [heroImage, setHeroImage] = useState(
-    e?.hero_image || "/assets/red-moon.png",
-  );
+  const [layout, setLayout] = useState(e?.layout || "default");
+  const gastrodvor = layout === "gastrodvor-new-year";
+  const newGastrodvor = event === "new" && gastrodvor;
+  const defaultPoster = gastrodvor ? gastrodvorPoster : standardPoster;
+  const [heroImage, setHeroImage] = useState(e?.hero_image || defaultPoster);
+  const emptyGastrodvorDraft =
+    e?.layout === "gastrodvor-new-year" &&
+    !e.published &&
+    !e.sales_open &&
+    !e.ticket_options?.length;
+  const options =
+    newGastrodvor || emptyGastrodvorDraft
+      ? gastrodvorTicketOptions
+      : e?.ticket_options;
   const [uploading, setUploading] = useState(false);
   const originalValues = useRef<Record<string, unknown> | null>(null);
   async function upload(file: File | undefined) {
@@ -1132,11 +1159,7 @@ function EventEditor({
     ev.preventDefault();
     setBusy(true);
     try {
-      const values = eventFormValues(
-        ev.currentTarget,
-        heroImage,
-        e?.ticket_options,
-      );
+      const values = eventFormValues(ev.currentTarget, heroImage, options);
       if (e) {
         const original = originalValues.current;
         if (!original) throw new Error("Откройте карточку события заново.");
@@ -1204,9 +1227,11 @@ function EventEditor({
               className="text-link"
               type="button"
               disabled={uploading}
-              onClick={() => setHeroImage("/assets/red-moon.png")}
+              onClick={() => setHeroImage(defaultPoster)}
             >
-              Вернуть красную луну
+              {gastrodvor
+                ? "Вернуть афишу Гастродвора"
+                : "Вернуть красную луну"}
             </button>
           </div>
         </div>
@@ -1272,12 +1297,19 @@ function EventEditor({
           <label>
             {e?.price_tiers ? "Базовая цена, ₽" : "Цена, ₽"}
             <input
+              key={`price-${newGastrodvor}`}
               type="number"
               name="price"
               min="1"
               max="1000000"
               step="0.01"
-              defaultValue={e ? (e.base_price ?? e.price) / 100 : 5000}
+              defaultValue={
+                e
+                  ? (e.base_price ?? e.price) / 100
+                  : newGastrodvor
+                    ? 12000
+                    : 5000
+              }
               readOnly={Boolean(e?.price_tiers)}
               required
             />
@@ -1285,11 +1317,12 @@ function EventEditor({
           <label>
             Лимит гостей
             <input
+              key={`capacity-${newGastrodvor}`}
               type="number"
               name="capacity"
               min="1"
               max="100000"
-              defaultValue={e?.capacity || 200}
+              defaultValue={e?.capacity ?? (newGastrodvor ? undefined : 200)}
               readOnly={Boolean(e?.price_tiers)}
               required
             />
@@ -1306,27 +1339,44 @@ function EventEditor({
             />
           </label>
         </div>
-        {!!e?.ticket_options?.length && (
+        {!!options?.length && (
           <fieldset>
             <legend>Варианты билетов</legend>
             <p className="small-text muted">
               Общий лимит мест для всех вариантов. Доплата прибавляется к
               текущей цене билета, в том числе по расписанию цен.
             </p>
-            {e.ticket_options.map((option, index) => (
-              <label key={option.id}>
-                {option.label} · доплата, ₽
-                <input
-                  name={`surcharge_${option.id}`}
-                  type="number"
-                  min="0"
-                  max="1000000"
-                  step="0.01"
-                  defaultValue={option.surcharge / 100}
-                  readOnly={index === 0}
-                  required
-                />
-              </label>
+            {options.map((option, index) => (
+              <div
+                key={option.id}
+                className={gastrodvor ? "form-row" : undefined}
+              >
+                {gastrodvor && (
+                  <label>
+                    Название категории
+                    <input
+                      name={`category_label_${option.id}`}
+                      defaultValue={option.label}
+                      required
+                      minLength={2}
+                      maxLength={100}
+                    />
+                  </label>
+                )}
+                <label>
+                  {option.label} · доплата, ₽
+                  <input
+                    name={`surcharge_${option.id}`}
+                    type="number"
+                    min="0"
+                    max="1000000"
+                    step="0.01"
+                    defaultValue={option.surcharge / 100}
+                    readOnly={index === 0}
+                    required
+                  />
+                </label>
+              </div>
             ))}
           </fieldset>
         )}
@@ -1356,11 +1406,30 @@ function EventEditor({
           </label>
           <label>
             Оформление страницы
-            <select name="layout" defaultValue={e?.layout || "default"}>
+            <select
+              name="layout"
+              value={layout}
+              onChange={(ev) => {
+                const next = ev.target.value as typeof layout;
+                setLayout(next);
+                if (event === "new") {
+                  setHeroImage((current) =>
+                    current !== defaultPoster
+                      ? current
+                      : next === "gastrodvor-new-year"
+                        ? gastrodvorPoster
+                        : standardPoster,
+                  );
+                }
+              }}
+            >
               <option value="default">Стандартное</option>
               <option value="odisseya">Одиссея · Ливадия</option>
               <option value="new-year">
                 Богемные истории · Новый год в Ливадии
+              </option>
+              <option value="gastrodvor-new-year">
+                Гранд-отель Гастродвор · Новый год
               </option>
             </select>
           </label>
@@ -1408,17 +1477,19 @@ function EventEditor({
         <div className="form-row">
           <label className="checkbox-label">
             <input
+              key={`published-${newGastrodvor}`}
               type="checkbox"
               name="published"
-              defaultChecked={e ? Boolean(e.published) : true}
+              defaultChecked={e ? Boolean(e.published) : !newGastrodvor}
             />
             Опубликовать на сайте
           </label>
           <label className="checkbox-label">
             <input
+              key={`sales-open-${newGastrodvor}`}
               type="checkbox"
               name="sales_open"
-              defaultChecked={e ? Boolean(e.sales_open) : true}
+              defaultChecked={e ? Boolean(e.sales_open) : !newGastrodvor}
             />
             Открыть продажи
           </label>
