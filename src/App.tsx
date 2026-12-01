@@ -193,12 +193,18 @@ function EventPage({ route }: { route: EventLink }) {
           events.find((event) => event.id === selected);
         if (!chosen)
           throw new Error("Мероприятие не найдено или снято с публикации.");
-        if (source) {
-          rememberSource(source.event_id, source.link_id);
+        if (source) rememberSource(source.event_id, source.link_id);
+        const canonicalPath = eventPath(chosen);
+        if (
+          source ||
+          (route.kind === "slug" && location.pathname !== canonicalPath)
+        ) {
           history.replaceState(
             history.state,
             "",
-            eventPath(chosen) + utmSearch(location.search),
+            canonicalPath +
+              utmSearch(location.search) +
+              (source ? "" : location.hash),
           );
         }
         const c = await api<Config>(

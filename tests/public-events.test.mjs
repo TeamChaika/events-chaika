@@ -16,6 +16,30 @@ const { publicEventRoute, ticketStatus, utmSearch } = await import(
   `data:text/javascript;base64,${Buffer.from(outputText).toString("base64")}`
 );
 
+const types = ts.transpileModule(
+  readFileSync(new URL("../src/types.ts", import.meta.url), "utf8"),
+  {
+    compilerOptions: {
+      target: ts.ScriptTarget.ES2022,
+      module: ts.ModuleKind.ES2022,
+    },
+  },
+);
+const { eventPath } = await import(
+  `data:text/javascript;base64,${Buffer.from(types.outputText).toString("base64")}`
+);
+
+test("event links use the stable ID even when a title-based public slug exists", () => {
+  const event = {
+    id: "f1ffc249-af84-4fce-81a8-926040583f3c",
+    public_slug: "grand-otel-gastrodvor-365-klyuchey-ot-sc",
+  };
+  const expected = "/e/f1ffc249-af84-4fce-81a8-926040583f3c";
+  assert.equal(eventPath(event), expected);
+  assert.equal(eventPath({ ...event, public_slug: "renamed-event" }), expected);
+  assert.equal(eventPath({ id: "red-moon" }), "/e/red-moon");
+});
+
 test("public event links forward only UTM parameters, including repeated and encoded values", () => {
   const incoming =
     "?token=private&utm_source=poster&event=old-id&utm_content=first%26second&utm_content=two+words&cookies=settings&utm_source_platform=kiosk&email=private";

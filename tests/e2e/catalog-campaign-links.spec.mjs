@@ -32,7 +32,7 @@ test("catalog and referral links keep campaign tags and respect attribution cons
     );
     const campaign =
       "utm_source=poster&utm_content=part%261&utm_content=part+2";
-    const canonical = `/e/moon?${campaign}`;
+    const canonical = `/e/red-moon?${campaign}`;
     const referral = `${origin}/moon/partner?event=another&${campaign}&token=private&preview=1#unrelated`;
     const attribution = () =>
       page.evaluate(() =>
@@ -50,6 +50,9 @@ test("catalog and referral links keep campaign tags and respect attribution cons
     await page.getByRole("button", { name: "Только необходимые" }).click();
     await card.click();
     await expect(page).toHaveURL(origin + canonical);
+
+    await page.goto(`${origin}/e/moon?${campaign}#tickets`);
+    await expect(page).toHaveURL(origin + canonical + "#tickets");
 
     await page.goto(referral);
     await expect(page).toHaveURL(origin + canonical);

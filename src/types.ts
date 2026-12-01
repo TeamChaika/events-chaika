@@ -55,8 +55,8 @@ export type EventData = {
   layout?: "default" | "odisseya" | "new-year" | "gastrodvor-new-year";
   contact_phone?: string;
 };
-export const eventPath = (event: Pick<EventData, "id" | "public_slug">) =>
-  `/e/${encodeURIComponent(event.public_slug || event.id)}`;
+export const eventPath = (event: Pick<EventData, "id">) =>
+  `/e/${encodeURIComponent(event.id)}`;
 export type Config = {
   demo: boolean;
   paymentMode: string;
